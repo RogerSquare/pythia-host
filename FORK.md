@@ -549,7 +549,7 @@ own settings are put back after every session, so nothing of ours can live there
 `GET /vr/hands` reads them and, for a device with the right to launch, changes what its
 arguments name: `pitch`, `yaw`, `roll` (degrees), `x`, `y`, `z` (metres), the same with `left.`
 in front, `glove` (`grip`, `fingers`, `hidden`), `grip` (`middle`, `fist`, `none`), `input`,
-`controller_like` and `controllers` (see Controllers below), and `pause` (`1` keeps the hands' and the
+`controller_like`, `controller_model` and `controllers` (see Controllers below), and `pause` (`1` keeps the hands' and the
 controllers' buttons from the game for eight seconds, `0` gives them back).
 
 ### Controllers
@@ -568,10 +568,26 @@ and guns. So which of the two a game gets is said, not seen:
 - `controller_like` (saved): `sense` or `touch`, what games are told the controllers are. For
   a game with no bindings for PlayStation controllers. Read by the driver when SteamVR starts.
   Settable from the web console and, on `/vr/hands`, from the headset's panel.
+- `controller_model` (saved): `shown` or `hidden`, whether games are given a controller to draw
+  in the wearer's hand. Some draw it over their own gun or tool (the owner's Duck Season).
+  Hidden, a controller, and a bare hand standing in for one, names a model with the same named
+  points as its own and nothing to see (`pythia_none_*`, which the driver build makes). A game
+  that draws its own picture of a controller is not changed by it. Read by the driver when
+  SteamVR starts; settable in the same two places.
+
+What a game draws for a hand (found 2026-12-27, in SteamVR's own log of the owner's Duck
+Season): a game that knows neither PlayStation controllers nor bare hands is told both are
+Oculus Touch, and asks for a Touch controller's model by name. SteamVR makes that model once a
+name, from whichever device asks first. The controller answered with its own shape and the hand
+with Valve's real Touch model (`"simulate_render_model": "full"` in the hand's remapping, as
+Valve's own hand profile has it), so one hand was drawn a Quest controller and the other a
+PlayStation one. Now a hand gives the model its controller gives (`DrawnModel` in
+`PythiaHost.h`; `"simulate_render_model": true` in `pythia_hand_remapping.json`): PlayStation
+controllers when games are told those, Touch when told Touch, the same whichever asks first.
 
 The answer of `/vr/hands` carries `input`, `controllers` and `using` (`hands` or `controllers`),
-and the driver's file two more lines: `input_now` (`hands` or `controllers`) and
-`controller_like`. The driver follows `input_now` while a game runs (`PythiaHost.h` in
+and the driver's file three more lines: `input_now` (`hands` or `controllers`),
+`controller_like` and `controller_model`. The driver follows `input_now` while a game runs (`PythiaHost.h` in
 `driver-pythia.patch`); a driver from before, or one with nothing said, plays with hands only as
 it did. A pause holds the controllers' buttons back as it does the hands', and on each side the
 driver writes into SteamVR's log what CloudXR presents there, whether it is tracked and whether
@@ -586,7 +602,7 @@ CloudXR through Apple's streaming session at all, how they sit in a game, and vi
 | --- | --- |
 | `GET /api/vr` | Settings, every hold, the session, what the tray found on the PC, the OpenXR runtime now |
 | `POST /api/vr/sync` | The tray's report in; requests and settings out |
-| `POST /api/vr/settings` | `kit` (the VR folder), `address`, `glove`, `grip`, `input`, `controller_like`, `openxr_switch` |
+| `POST /api/vr/settings` | `kit` (the VR folder), `address`, `glove`, `grip`, `input`, `controller_like`, `controller_model`, `openxr_switch` |
 | `POST /api/vr/hold` | Set a game's hold (`key`, `right`, `left`) or remove it (`remove`) |
 | `POST /api/vr/stop` | End the session |
 

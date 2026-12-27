@@ -117,6 +117,14 @@ driver follows it while a game runs (`PythiaHost.h`, which the patch adds):
   as with `hands_only`. Without the line the driver's own settings decide, as before.
 - `controller_like=sense|touch`: what games are told the controllers are, ahead of the setting.
   Read when SteamVR starts.
+- `controller_model=shown|hidden`: whether games are given a controller to draw. Hidden, the
+  controller and the bare hand both name one of four models the build makes
+  (`resources\rendermodels\pythia_none_sense_left` and so on: the named points of the real
+  model, read from this driver's files or from the SteamVR on the PC, and one speck of shape).
+  Read when SteamVR starts. Not yet seen in SteamVR: that it takes such a model.
+
+`build.ps1 -DriverOnly -AcceptNvidiaLicense -DriverInto <folder>` builds the driver into a
+folder of its own and leaves `<Root>\driver`, the one SteamVR is using, as it is.
 - `pause_until` holds the controllers' buttons back as it does the hands', and a trigger or grip
   still held when the pause ends is waited out.
 

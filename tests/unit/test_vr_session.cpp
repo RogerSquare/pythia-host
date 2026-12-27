@@ -316,21 +316,21 @@ TEST(VrHands, TheDriverFileHoldsWhatIsInUse) {
 
   EXPECT_EQ(store.hands_file(now),
             "pitch=-2.0000\nyaw=13.5000\nroll=0.0000\nx=0.0000\ny=0.0000\nz=-0.0080\n"
-            "glove=grip\ngrip=middle\npause_until=0\ninput_now=hands\ncontroller_like=sense\n");
+            "glove=grip\ngrip=middle\npause_until=0\ninput_now=hands\ncontroller_like=sense\ncontroller_model=shown\n");
   // Once the session is over, or for a game without a hold of its own, the default is what counts.
-  EXPECT_EQ(reported("playing", 620).hands_file(now), "pitch=0.0000\nyaw=0.0000\nroll=0.0000\nx=0.0000\ny=0.0000\nz=0.0000\nglove=grip\ngrip=middle\npause_until=0\ninput_now=hands\ncontroller_like=sense\n");
+  EXPECT_EQ(reported("playing", 620).hands_file(now), "pitch=0.0000\nyaw=0.0000\nroll=0.0000\nx=0.0000\ny=0.0000\nz=0.0000\nglove=grip\ngrip=middle\npause_until=0\ninput_now=hands\ncontroller_like=sense\ncontroller_model=shown\n");
   store.sync({{"state", {{"stage", "idle"}, {"appid", 0}}}}, now);
   EXPECT_EQ(store.hands_file(now),
             "pitch=1.0000\nyaw=1.0000\nroll=1.0000\nx=0.0000\ny=0.0000\nz=0.0000\n"
             "left.pitch=2.0000\nleft.yaw=2.0000\nleft.roll=2.0000\nleft.x=0.0000\nleft.y=0.0000\nleft.z=0.0000\n"
-            "glove=grip\ngrip=middle\npause_until=0\ninput_now=hands\ncontroller_like=sense\n");
+            "glove=grip\ngrip=middle\npause_until=0\ninput_now=hands\ncontroller_like=sense\ncontroller_model=shown\n");
 }
 
 TEST(VrHands, TheTextForAHeadsetReadsBackTheSame) {
   auto store = reported("playing", 418650);
   store.change_hands({{"pitch", "-2"}, {"yaw", "13.5"}, {"z", "-0.008"}}, now);
   const auto text = store.hands_text(now);
-  EXPECT_NE(text.find("like=touch\nglove=grip\ngrip=middle\ninput=auto\ncontrollers=0\nusing=hands\ncontroller_like=sense\npitch=-2.0000\nyaw=13.5000\n"), std::string::npos);
+  EXPECT_NE(text.find("like=touch\nglove=grip\ngrip=middle\ninput=auto\ncontrollers=0\nusing=hands\ncontroller_like=sense\ncontroller_model=shown\npitch=-2.0000\nyaw=13.5000\n"), std::string::npos);
   // The left hand's numbers are told even when they are the right's.
   EXPECT_NE(text.find("left.yaw=13.5000\n"), std::string::npos);
   EXPECT_NE(text.find("game=418650\nown=1\n"), std::string::npos);
@@ -429,6 +429,23 @@ TEST(VrControllers, WhatGamesAreToldTheyAreGoesToTheDriver) {
   EXPECT_NE(store.hands_file(now).find("input_now=hands\ncontroller_like=touch\n"), std::string::npos);
   EXPECT_EQ(store.overview(now)["settings"]["input"], "hands");
   EXPECT_EQ(store.overview(now)["settings"]["controller_like"], "touch");
+
+  // Whether games are given a controller to draw: kept, told to the driver and to the headset.
+  EXPECT_EQ(store.overview(now)["settings"]["controller_model"], "shown");
+  EXPECT_FALSE(store.set_settings({{"controller_model", "gone"}}).empty());
+  EXPECT_TRUE(store.set_settings({{"controller_model", "hidden"}}).empty());
+  EXPECT_NE(store.hands_file(now).find("controller_like=touch\ncontroller_model=hidden\n"), std::string::npos);
+  EXPECT_NE(store.hands_text(now).find("controller_model=hidden\n"), std::string::npos);
+  EXPECT_EQ(store.overview(now)["settings"]["controller_model"], "hidden");
+  EXPECT_FALSE(store.change_hands({{"controller_model", "gone"}}, now));
+  EXPECT_TRUE(store.change_hands({{"controller_model", "shown"}}, now));
+  EXPECT_EQ(store.controller_model, "shown");
+  vr_session::store_t kept;
+  store.controller_model = "hidden";
+  kept.load(store.saved());
+  EXPECT_EQ(kept.controller_model, "hidden");
+  kept.load(nlohmann::json::parse(R"({"controller_model":"gone"})"));
+  EXPECT_EQ(kept.controller_model, "hidden");
 }
 
 TEST(VrWeb, SettingsAreCheckedBeforeAnyIsTaken) {

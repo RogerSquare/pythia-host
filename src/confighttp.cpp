@@ -1644,7 +1644,8 @@ namespace confighttp {
   /**
    * @brief Change the VR settings (fork): `kit` (the folder the VR parts are in), `address` (the
    *        one headsets connect to; empty to let the companion app choose), `glove`, `grip`,
-   *        `input` (auto, hands, controllers), `controller_like` (sense, touch), `openxr_switch`.
+   *        `input` (auto, hands, controllers), `controller_like` (sense, touch), `controller_model`
+   *        (shown, hidden), `openxr_switch`.
    *
    * @api_examples{/api/vr/settings| POST| {"kit":"D:\\Pythia-VR"}}
    */

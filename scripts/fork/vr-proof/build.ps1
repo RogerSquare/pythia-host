@@ -40,6 +40,9 @@ param(
     [int]$RefreshRate = 90,
     # Rebuild the driver and nothing else: for when the endpoint is running and its files are in use.
     [switch]$DriverOnly,
+    # Put the built driver in this folder, and leave <Root>\driver (the one SteamVR is using) as it is:
+    # for building a driver to look at and swap in later.
+    [string]$DriverInto = "",
     # Build our windowless endpoint and nothing else. It can be built while the sample's is running.
     [switch]$HeadlessOnly,
     [switch]$AcceptNvidiaLicense
@@ -266,7 +269,7 @@ Invoke-Checked "building the SteamVR driver" {
 }
 $built = Join-Path $driverSrc "bin\distribution"
 if (-not (Test-Path $built)) { throw "The driver build left no $built" }
-$driver = Join-Path $Root "driver"
+$driver = if ($DriverInto) { $DriverInto } else { Join-Path $Root "driver" }
 if (Test-Path $driver) { Remove-Item $driver -Recurse -Force }
 Copy-Item $built $driver -Recurse
 # The driver loads the runtime from its own folder: give it the same files the endpoint has.
@@ -493,6 +496,50 @@ function Install-HandProfile([string]$Driver) {
     return $true
 }
 
+# Models with nothing to see, for a controller a game is not to draw ("controller_model=hidden" in Pythia
+# Host's file; PythiaHost.h, DrawnModel). A game, and SteamVR's OpenXR, place things by a controller
+# model's named points (its grip, its tip, where it aims), so each unseen model keeps those of the model it
+# stands in for and drops every shape: the PlayStation controller's from this driver's own files, the Touch
+# controller's from the SteamVR on this PC (Valve's files are not kept in this repo). One speck of a
+# triangle, a hundredth of a millimetre across, is left as its body: a model with no shape at all is not
+# something anybody is known to have given SteamVR. Returns how many were made (four when all is well).
+function Install-UnseenModels([string]$Driver) {
+    $models = Join-Path $Driver "resources\rendermodels"
+    $pathsFile = Join-Path $env:LOCALAPPDATA "openvr\openvrpaths.vrpath"
+    $runtime = $null
+    if (Test-Path $pathsFile) { $runtime = @((Get-Content $pathsFile -Raw | ConvertFrom-Json).runtime)[0] }
+    Add-Type -AssemblyName System.Drawing
+    $made = 0
+    foreach ($kind in "sense", "touch") {
+        foreach ($side in "left", "right") {
+            $real = $null
+            if ($kind -eq "sense") { $real = Join-Path $models "playstation_vr2_sense_$side\playstation_vr2_sense_$side.json" }
+            elseif ($runtime) { $real = Join-Path $runtime "resources\rendermodels\oculus_quest2_controller_$side\oculus_quest2_controller_$side.json" }
+            if (-not $real -or -not (Test-Path $real)) { continue }
+            $from = Get-Content $real -Raw | ConvertFrom-Json
+            $parts = [ordered]@{
+                body = [ordered]@{ filename = "pythia_none.obj"; component_local = [ordered]@{ origin = @(0.0, 0.0, 0.0); rotate_xyz = @(0.0, 0.0, 0.0) } }
+            }
+            foreach ($part in $from.components.PSObject.Properties) {
+                if ($part.Name -eq "body" -or -not $part.Value.component_local) { continue }
+                $parts[$part.Name] = [ordered]@{ component_local = $part.Value.component_local }
+            }
+            $name = "pythia_none_${kind}_$side"
+            $folder = Join-Path $models $name
+            New-Item -ItemType Directory -Force $folder | Out-Null
+            [IO.File]::WriteAllText((Join-Path $folder "$name.json"), (([ordered]@{ components = $parts }) | ConvertTo-Json -Depth 8))
+            [IO.File]::WriteAllText((Join-Path $folder "pythia_none.obj"),
+                "mtllib pythia_none.mtl`nv 0 0 0`nv 0.00001 0 0`nv 0 0.00001 0`nvt 0 0`nvt 1 0`nvt 0 1`nvn 0 0 1`nusemtl none`nf 1/1/1 2/2/1 3/3/1`n")
+            [IO.File]::WriteAllText((Join-Path $folder "pythia_none.mtl"), "newmtl none`nKd 0 0 0`nmap_Kd pythia_none.png`n")
+            $dot = New-Object System.Drawing.Bitmap 4, 4
+            $dot.Save((Join-Path $folder "pythia_none.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+            $dot.Dispose()
+            $made++
+        }
+    }
+    return $made
+}
+
 # The driver's own defaults, in our copy of it: SteamVR's settings file is not touched.
 $defaults = Join-Path $driver "resources\settings\default.vrsettings"
 if (-not (Test-Path $defaults)) { throw "The built driver has no resources\settings\default.vrsettings" }
@@ -541,5 +588,8 @@ if ($HandTracking) {
 }
 $notes.Add("driver built: $driver (runtime $($nvidia.Runtime.Version) beside it, hand tracking $(if ($HandTracking) { "on, hands stay in control, held as $(if ($pose) { 'SteamVR poses a hand on a Touch' } else { 'an estimate of a hand on a Touch' })" } else { 'as shipped, off' }), refresh rate $(if ($RefreshRate -gt 0) { "held at $RefreshRate Hz" } else { 'guessed' }))")
 
-$notes | Set-Content (Join-Path $Root "built.txt")
+$unseen = Install-UnseenModels $driver
+$notes.Add("models with nothing to see, for a controller a game is not to draw: $unseen of 4 made")
+# (a driver built to one side says what it is in its own folder, and the notes of the one in use stay)
+$notes | Set-Content $(if ($DriverInto) { Join-Path $DriverInto "built.txt" } else { Join-Path $Root "built.txt" })
 $notes | ForEach-Object { Write-Host $_ }

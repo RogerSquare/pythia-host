@@ -30,7 +30,7 @@
       "priority": 95,
       "from_controller_type": "oculus_touch",
       "simulate_controller_type": true,
-      "simulate_render_model": "full",
+      "simulate_render_model": true,
       "simulate_HMD": true,
       "autoremappings": [],
       "remappings": [
@@ -120,7 +120,7 @@
       "priority": 90,
       "from_controller_type": "knuckles",
       "simulate_controller_type": true,
-      "simulate_render_model": "full",
+      "simulate_render_model": true,
       "simulate_HMD": true,
       "autoremappings": [
         {

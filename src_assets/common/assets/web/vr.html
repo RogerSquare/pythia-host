@@ -119,6 +119,17 @@
           <option value="touch">{{ $t('fork.vr_controller_like_touch') }}</option>
         </select>
       </div>
+      <div class="fl-row">
+        <svg class="row-icon" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.500 10s2.800-5 7.500-5 7.500 5 7.500 5-2.800 5-7.500 5-7.500-5-7.500-5z"/><circle cx="10" cy="10" r="2.200"/></svg>
+        <div class="fl-row-text">
+          <label class="fl-row-title" for="controller-model">{{ $t('fork.vr_controller_model') }}</label>
+          <div class="fl-row-desc">{{ $t('fork.vr_controller_model_desc') }}</div>
+        </div>
+        <select id="controller-model" class="form-select vr-ctl" :disabled="busy" v-model="controllerModel" @change="save({ controller_model: controllerModel })">
+          <option value="shown">{{ $t('fork.vr_controller_model_shown') }}</option>
+          <option value="hidden">{{ $t('fork.vr_controller_model_hidden') }}</option>
+        </select>
+      </div>
     </section>
 
     <!-- Hands -->
@@ -216,7 +227,7 @@
       return {
         vr: null, error: '', busy: false,
         kit: '', address: '', glove: 'grip', grip: 'middle', openxrSwitch: false,
-        input: 'auto', controllerLike: 'sense',
+        input: 'auto', controllerLike: 'sense', controllerModel: 'shown',
         editing: null, draft: null, fields: FIELDS,
       }
     },
@@ -287,6 +298,7 @@
           this.grip = vr.settings.grip
           this.input = vr.settings.input || 'auto'
           this.controllerLike = vr.settings.controller_like || 'sense'
+          this.controllerModel = vr.settings.controller_model || 'shown'
           this.openxrSwitch = !!vr.settings.openxr_switch
         } else if (document.activeElement?.id !== 'input') {
           // This one is also changed from the headset, in the middle of a game: follow it, unless

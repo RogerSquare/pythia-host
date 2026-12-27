@@ -1,5 +1,5 @@
 diff --git a/driver_cloudxr/ControllerDriver.cpp b/driver_cloudxr/ControllerDriver.cpp
-index a30f479..ce321f0 100644
+index a30f479..84c49a1 100644
 --- a/driver_cloudxr/ControllerDriver.cpp
 +++ b/driver_cloudxr/ControllerDriver.cpp
 @@ -21,9 +21,13 @@
@@ -37,7 +37,23 @@ index a30f479..ce321f0 100644
              const auto& personality = k_MotionControllerPersonality[personalityIndex];
  
              vr::VRProperties()->SetInt32Property(container, vr::Prop_ControllerRoleHint_Int32, m_role);
-@@ -364,6 +377,31 @@ namespace {
+@@ -216,6 +229,15 @@ namespace {
+                                                       vr::Prop_RenderModelName_String,
+                                                       renderModelPathStr.c_str()[0] == '{' ? renderModelPathStr.c_str()
+                                                                                            : renderModel.c_str());
++                // Pythia: nothing for a game to draw, when Pythia Host says so (PythiaHost.h, DrawnModel).
++                // The controller's place is still read from its real model below.
++                if (pythia::Now().controllerModelHidden) {
++                    const std::string unseen = pythia::DrawnModel((int)personalityIndex, true, isLeft);
++                    vr::VRProperties()->SetStringProperty(container, vr::Prop_RenderModelName_String, unseen.c_str());
++                }
++                DriverLog("Pythia: %s controller is %s",
++                          isLeft ? "left" : "right",
++                          pythia::Now().controllerModelHidden ? "not drawn in games (Pythia Host's choice)" : "drawn in games");
+ 
+                 XMMATRIX originToGrip = XMMatrixIdentity();
+ 
+@@ -364,6 +386,31 @@ namespace {
              }
              vr::VRDriverInput()->CreateHapticComponent(container, "/output/haptic", &m_components[ComponentHaptics]);
  
@@ -69,7 +85,7 @@ index a30f479..ce321f0 100644
              ApplySettingsChanges();
  
              m_ready = true;
-@@ -594,6 +632,20 @@ namespace {
+@@ -594,6 +641,20 @@ namespace {
                                                    : "",
                                                "InteractionProfile"));
  
@@ -90,7 +106,7 @@ index a30f479..ce321f0 100644
                  pose.deviceIsConnected = state.interactionProfile != XR_NULL_PATH;
                  pose.result = vr::TrackingResult_Running_OutOfRange;
  
-@@ -631,6 +683,83 @@ namespace {
+@@ -631,6 +692,83 @@ namespace {
                          pose.vecAngularVelocity[2] = velocity.angularVelocity.z;
                      }
  
@@ -174,7 +190,7 @@ index a30f479..ce321f0 100644
                      DirectX::XMVECTOR position, orientation, scale;
                      DirectX::XMMatrixDecompose(&scale, &orientation, &position, m_poseOffset);
                      pose.vecDriverFromHeadTranslation[0] = DirectX::XMVectorGetX(position);
-@@ -650,10 +779,22 @@ namespace {
+@@ -650,10 +788,22 @@ namespace {
                      if (Pose::IsPoseTracked(location.locationFlags)) {
                          pose.result = vr::TrackingResult_Running_OK;
                      }
@@ -197,7 +213,7 @@ index a30f479..ce321f0 100644
                  pose.deviceIsConnected = pose.deviceIsConnected && !m_isYieldingToHand;
                  vr::VRServerDriverHost()->TrackedDevicePoseUpdated(m_deviceIndex, pose, sizeof(pose));
              } else {
-@@ -676,6 +817,41 @@ namespace {
+@@ -676,6 +826,41 @@ namespace {
              if (m_ready) {
                  bool thumbstickClickState = false;
  
@@ -239,7 +255,7 @@ index a30f479..ce321f0 100644
                  // Release all inputs while the hand has priority.
                  const auto updateButton = [&](Component index) {
                      XrActionStateGetInfo info = {XR_TYPE_ACTION_STATE_GET_INFO};
-@@ -686,7 +862,40 @@ namespace {
+@@ -686,7 +871,40 @@ namespace {
                                              "ControllerDriver_UpdateInputs_UpdateBooleanComponent",
                                              TLArg(!!state.isActive, "IsActive"),
                                              TLArg(!!state.currentState, "State"));
@@ -281,7 +297,7 @@ index a30f479..ce321f0 100644
                      vr::VRDriverInput()->UpdateBooleanComponent(m_components[index], value, 0.0);
                      if (index == ComponentThumbstickClick) {
                          thumbstickClickState = value;
-@@ -701,8 +910,22 @@ namespace {
+@@ -701,8 +919,22 @@ namespace {
                                              "ControllerDriver_UpdateInputs_UpdateScalarComponent",
                                              TLArg(!!state.isActive, "IsActive"),
                                              TLArg(state.currentState, "State"));
@@ -305,7 +321,7 @@ index a30f479..ce321f0 100644
                  };
  
                  updateAnalog(ComponentTrigger);
-@@ -730,6 +953,7 @@ namespace {
+@@ -730,6 +962,7 @@ namespace {
                                              TLArg(!!state.isActive, "IsActive"),
                                              TLArg(!!state.currentState, "State"));
                      emulatedMenuClickState = state.currentState;
@@ -313,7 +329,7 @@ index a30f479..ce321f0 100644
  
                      // Now combine L3+R3.
                      info.action = m_thumbstickAltAction.Get();
-@@ -742,13 +966,52 @@ namespace {
+@@ -742,13 +975,52 @@ namespace {
  
                      vr::VRDriverInput()->UpdateBooleanComponent(m_components[ComponentMenu],
                                                                  m_useSystemButton && emulatedMenuClickState &&
@@ -367,7 +383,7 @@ index a30f479..ce321f0 100644
              }
  
              TraceLoggingWriteStop(local, "ControllerDriver_UpdateInputsState");
-@@ -758,6 +1021,212 @@ namespace {
+@@ -758,6 +1030,212 @@ namespace {
              return m_deviceIndex;
          }
  
@@ -580,7 +596,7 @@ index a30f479..ce321f0 100644
          bool IsTracked() const override {
              return m_isTracked;
          }
-@@ -790,6 +1259,65 @@ namespace {
+@@ -790,6 +1268,65 @@ namespace {
          bool m_useSystemButton = true;
          bool m_isTracked = false;
          bool m_isYieldingToHand = false;
@@ -647,7 +663,7 @@ index a30f479..ce321f0 100644
  } // namespace
  
 diff --git a/driver_cloudxr/HandDriver.cpp b/driver_cloudxr/HandDriver.cpp
-index 7d16c66..a6edaf2 100644
+index 7d16c66..ad7da48 100644
 --- a/driver_cloudxr/HandDriver.cpp
 +++ b/driver_cloudxr/HandDriver.cpp
 @@ -21,8 +21,16 @@
@@ -715,7 +731,7 @@ index 7d16c66..a6edaf2 100644
              vr::VRProperties()->SetStringProperty(container,
                                                    vr::Prop_ModelNumber_String,
                                                    isLeft ? "VRLink Hand Tracker (Left Hand)"
-@@ -131,7 +167,9 @@ namespace {
+@@ -131,11 +167,25 @@ namespace {
              vr::VRProperties()->SetStringProperty(container, vr::Prop_SerialNumber_String, GetSerialNumber());
              vr::VRProperties()->SetStringProperty(container,
                                                    vr::Prop_InputProfilePath_String,
@@ -725,8 +741,26 @@ index 7d16c66..a6edaf2 100644
 +                                                      : "{vrlink}/input/svl_hand_interaction_augmented_input_profile.json");
              vr::VRProperties()->SetBoolProperty(container, vr::Prop_DeviceHasNoIMU_Bool, true);
  
-             vr::VRProperties()->SetStringProperty(
-@@ -169,6 +207,48 @@ namespace {
+-            vr::VRProperties()->SetStringProperty(
+-                container, vr::Prop_RenderModelName_String, "{vrlink}/rendermodels/shuttlecock");
++            // Pythia: with our own profile, a bare hand that stands in for a controller is drawn as the
++            // controller games are told about, or not at all: the same model its controller gives
++            // (PythiaHost.h, DrawnModel). With SteamLink's profile it is as upstream.
++            {
++                const pythia::HostSays says = pythia::Now();
++                const int32_t like =
++                    says.controllerLike >= 0
++                        ? says.controllerLike
++                        : std::clamp(vr::VRSettings()->GetInt32("driver_cloudxr", "motion_controllers_personality"), 0, 1);
++                const std::string drawn = m_ownProfile ? pythia::DrawnModel(like, says.controllerModelHidden, isLeft)
++                                                       : std::string("{vrlink}/rendermodels/shuttlecock");
++                vr::VRProperties()->SetStringProperty(container, vr::Prop_RenderModelName_String, drawn.c_str());
++                DriverLog("Pythia: %s hand's model given to games as %s", isLeft ? "left" : "right", drawn.c_str());
++            }
+ 
+             vr::VRProperties()->SetInt32Property(container, vr::Prop_ControllerHandSelectionPriority_Int32, 100);
+ 
+@@ -169,6 +219,48 @@ namespace {
                  vr::VRDriverInput()->CreateBooleanComponent(
                      container, "/input/system/click", &m_components[ComponentMenu]);
              }
@@ -775,7 +809,7 @@ index 7d16c66..a6edaf2 100644
  
              // Initialize the OpenXR hand joints tracker.
              {
-@@ -191,6 +271,16 @@ namespace {
+@@ -191,6 +283,16 @@ namespace {
                      createInfo.hand = XR_HAND_RIGHT_EXT;
                      CHECK_XRCMD(xrCreateHandTrackerEXT(
                          m_session.Get(), &createInfo, m_otherHandTracker.Put(xrDestroyHandTrackerEXT)));
@@ -792,7 +826,7 @@ index 7d16c66..a6edaf2 100644
                  }
              }
  
-@@ -390,6 +480,24 @@ namespace {
+@@ -390,6 +492,24 @@ namespace {
                                          TLArg((int)joints[k_TrackedJoint].locationFlags, "LocationFlags"),
                                          TLArg(xr::ToString(joints[k_TrackedJoint].pose).c_str(), "TrackedJointPose"));
  
@@ -817,7 +851,7 @@ index 7d16c66..a6edaf2 100644
                  // Update the root pose. When the hand yields to the controller, report it as disconnected, so that
                  // SteamVR gives the hand role to the controller.
                  m_isActive = locations.isActive;
-@@ -420,6 +528,64 @@ namespace {
+@@ -420,6 +540,64 @@ namespace {
                          pose.vecAngularVelocity[2] = velocity.angularVelocity.z;
                      }
  
@@ -882,7 +916,7 @@ index 7d16c66..a6edaf2 100644
                      DirectX::XMVECTOR position, orientation, scale;
                      DirectX::XMMatrixDecompose(&scale, &orientation, &position, m_poseOffset);
                      pose.vecDriverFromHeadTranslation[0] = DirectX::XMVectorGetX(position);
-@@ -440,10 +606,85 @@ namespace {
+@@ -440,10 +618,85 @@ namespace {
                          pose.result = vr::TrackingResult_Running_OK;
                      }
                  }
@@ -969,7 +1003,7 @@ index 7d16c66..a6edaf2 100644
                      using namespace DirectX;
  
                      vr::VRBoneTransform_t transforms[BoneCount]{};
-@@ -561,6 +802,129 @@ namespace {
+@@ -561,6 +814,129 @@ namespace {
                          StorePose(transforms[i], openvrPose);
                      }
  
@@ -1099,7 +1133,7 @@ index 7d16c66..a6edaf2 100644
                      vr::VRDriverInput()->UpdateSkeletonComponent(m_components[ComponentSkeleton],
                                                                   vr::VRSkeletalMotionRange_WithController,
                                                                   transforms,
-@@ -582,11 +946,18 @@ namespace {
+@@ -582,11 +958,18 @@ namespace {
                      }
  
                      XrHandJointLocationEXT otherJoints[XR_HAND_JOINT_COUNT_EXT] = {};
@@ -1120,7 +1154,7 @@ index 7d16c66..a6edaf2 100644
                      }
                      ProcessHandGestures(time, joints, otherJoints, runtimePinch);
                  }
-@@ -605,14 +976,59 @@ namespace {
+@@ -605,14 +988,59 @@ namespace {
                                     TLArg(isLeft ? "Left" : "Right", "Role"),
                                     TLArg(time, "Time"));
  
@@ -1181,7 +1215,7 @@ index 7d16c66..a6edaf2 100644
                  const auto updateAnalog = [&](Component index) {
                      if (m_actions[index].Get() == XR_NULL_HANDLE) {
                          return false;
-@@ -631,14 +1047,69 @@ namespace {
+@@ -631,14 +1059,69 @@ namespace {
                      }
  
                      vr ::VRDriverInput()->UpdateScalarComponent(m_components[index], state.currentState, 0.0);
@@ -1253,7 +1287,7 @@ index 7d16c66..a6edaf2 100644
                  if (isLeft) {
                      vr::VRDriverInput()->UpdateBooleanComponent(m_components[ComponentMenu], m_indexPalmTouch, 0.0);
                  }
-@@ -706,6 +1177,203 @@ namespace {
+@@ -706,6 +1189,203 @@ namespace {
                  m_indexPinch = std::max(pinch, m_indexPinch - maxDrop);
              }
  
@@ -1457,7 +1491,7 @@ index 7d16c66..a6edaf2 100644
              if (isLeft && m_useMenuGesture) {
                  // Tap the palm of one hand with the index of the other hand.
                  static constexpr float k_PressThreshold = 0.75f;           // About 1.25cm.
-@@ -759,6 +1427,14 @@ namespace {
+@@ -759,6 +1439,14 @@ namespace {
  
          void ResetHandGestures() {
              m_indexPinch = 0.f;
@@ -1472,7 +1506,7 @@ index 7d16c66..a6edaf2 100644
              m_indexPalmTouch = false;
              m_isPalmTapLatched = false;
              m_palmTouchStartTime = 0;
-@@ -797,7 +1473,341 @@ namespace {
+@@ -797,7 +1485,341 @@ namespace {
          bool m_isActive = false;
          bool m_isYieldingToController = false;
  
@@ -2066,10 +2100,10 @@ index 1748129..03717fc 100644
          XrFrameState m_frameState = {XR_TYPE_FRAME_STATE};
 diff --git a/driver_cloudxr/PythiaHost.h b/driver_cloudxr/PythiaHost.h
 new file mode 100644
-index 0000000..4613dda
+index 0000000..94ae858
 --- /dev/null
 +++ b/driver_cloudxr/PythiaHost.h
-@@ -0,0 +1,621 @@
+@@ -0,0 +1,652 @@
 +// Pythia: what Pythia Host tells this driver, for the parts of it that are not a hand.
 +//
 +// Pythia Host keeps a small text file of name=value lines for the driver while a game runs. Its place is
@@ -2086,6 +2120,9 @@ index 0000000..4613dda
 +//   controller_like=sense|touch   What games are told the motion controllers are: PlayStation VR2 Sense, or
 +//                                 Oculus Touch. Read when SteamVR starts; without the line, the setting
 +//                                 "motion_controllers_personality".
++//   controller_model=shown|hidden What a game is given to draw for a controller, and for a bare hand
++//                                 that stands in for one: the controller's own shape, or nothing (a game
++//                                 that draws the controller over its own gun). Read when SteamVR starts.
 +//   pause_until=<seconds since 1970>   Nothing from hands or controllers reaches the game until then.
 +//
 +// Only the standard library and Windows are needed, so that the reading can be tried without SteamVR
@@ -2110,6 +2147,8 @@ index 0000000..4613dda
 +        Input input = Input::NotSaid;
 +        // 0 PlayStation VR2 Sense, 1 Oculus Touch: the driver's own numbers for them. -1 not said.
 +        int controllerLike = -1;
++        // A game is given nothing to draw for a controller.
++        bool controllerModelHidden = false;
 +        long long pauseUntil = 0;
 +    };
 +
@@ -2136,6 +2175,8 @@ index 0000000..4613dda
 +                                                      : Input::NotSaid;
 +            } else if (name == "controller_like") {
 +                says.controllerLike = value == "sense" ? 0 : value == "touch" ? 1 : -1;
++            } else if (name == "controller_model") {
++                says.controllerModelHidden = value == "hidden";
 +            } else if (name == "pause_until") {
 +                says.pauseUntil = std::strtoll(value.c_str(), nullptr, 10);
 +            }
@@ -2588,6 +2629,30 @@ index 0000000..4613dda
 +    // name, `own`.
 +    inline const char* HeadsetName(int controllerLike, const char* own) {
 +        return controllerLike == 1 ? "Oculus Quest2" : own;
++    }
++
++    // The model SteamVR and games are given to draw for a controller, and for a bare hand that stands in
++    // for one: by what games are told the controllers are (`controllerLike`, as above), and whether a
++    // game is to draw anything at all.
++    //
++    // One answer for both on purpose. A game that knows neither the PlayStation controller nor a bare
++    // hand is told both are Oculus Touch controllers, and asks for a Touch controller's model by name;
++    // SteamVR makes that model once a name, from whichever device asked first. The controller gave its
++    // own shape under that name and the hand gave Valve's real Touch model, so the owner's Duck Season
++    // of 2026-12-27 drew a Quest controller in one hand and a PlayStation one in the other (SteamVR's log
++    // for the game: "Reading data for: 'oculus_quest2_controller_right' from ...playstation_vr2_sense_right.json",
++    // the left one from SteamVR's own files). Now both give the same shape, whichever asks first.
++    //
++    // Hidden, the model is one of ours with the same named points on it (where the grip is, where the
++    // tip: games and SteamVR's OpenXR place things by those) and nothing to see: the build makes the
++    // four of them (build.ps1, Install-UnseenModels).
++    inline std::string DrawnModel(int controllerLike, bool hidden, bool isLeft) {
++        const char* side = isLeft ? "left" : "right";
++        if (hidden) {
++            return std::string("{cloudxr}/rendermodels/pythia_none_") + (controllerLike == 1 ? "touch_" : "sense_") + side;
++        }
++        return controllerLike == 1 ? std::string("oculus_quest2_controller_") + side
++                                   : std::string("{cloudxr}/rendermodels/playstation_vr2_sense_") + side;
 +    }
 +
 +    // Who a bare hand says made it, to a game that asks.

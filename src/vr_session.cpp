@@ -163,6 +163,10 @@ namespace vr_session {
     return word == "sense" || word == "touch";
   }
 
+  bool is_controller_model(std::string_view word) {
+    return word == "shown" || word == "hidden";
+  }
+
   nlohmann::json store_t::saved() const {
     nlohmann::json tree;
     tree["kit"] = kit;
@@ -171,6 +175,7 @@ namespace vr_session {
     tree["grip"] = grip;
     tree["input"] = input;
     tree["controller_like"] = controller_like;
+    tree["controller_model"] = controller_model;
     tree["openxr_switch"] = openxr_switch;
     // Kept on disk so that a host that was restarted in the middle of a session still knows
     // what to put back.
@@ -204,6 +209,9 @@ namespace vr_session {
     }
     if (const auto word = text_of(tree, "controller_like"); is_controller_like(word)) {
       controller_like = word;
+    }
+    if (const auto word = text_of(tree, "controller_model"); is_controller_model(word)) {
+      controller_model = word;
     }
     if (tree.contains("openxr_switch") && tree["openxr_switch"].is_boolean()) {
       openxr_switch = tree["openxr_switch"].get<bool>();
@@ -437,6 +445,12 @@ namespace vr_session {
         }
         continue;
       }
+      if (name == "controller_model") {
+        if (is_controller_model(value)) {
+          controller_model = value;
+        }
+        continue;
+      }
       if (name == "controllers") {
         // Said by the headset as its controllers are switched on and off. Not something to save.
         if (const auto count = number_from(value); count && *count >= 0) {
@@ -484,7 +498,8 @@ namespace vr_session {
          << "input=" << input << '\n'
          << "controllers=" << controllers_seen << '\n'
          << "using=" << (controllers_in_use() ? "controllers" : "hands") << '\n'
-         << "controller_like=" << controller_like << '\n';
+         << "controller_like=" << controller_like << '\n'
+         << "controller_model=" << controller_model << '\n';
     for (const auto &names : {turns, shifts}) {
       for (auto name : names) {
         text << name << '=' << number(value_of(hands.right, name)) << '\n';
@@ -520,10 +535,12 @@ namespace vr_session {
     text << "glove=" << glove << '\n'
          << "grip=" << grip << '\n'
          << "pause_until=" << pause_until << '\n'
-         // For the parts of the driver that are not a hand: which of the two games get, and what
-         // they are told the controllers are (that one is read when SteamVR starts).
+         // For the parts of the driver that are not a hand: which of the two games get, what they
+         // are told the controllers are, and whether they are given one to draw (those two are
+         // read when SteamVR starts).
          << "input_now=" << (controllers_in_use() ? "controllers" : "hands") << '\n'
-         << "controller_like=" << controller_like << '\n';
+         << "controller_like=" << controller_like << '\n'
+         << "controller_model=" << controller_model << '\n';
     return text.str();
   }
 
@@ -542,6 +559,9 @@ namespace vr_session {
     }
     if (body.contains("controller_like") && !is_controller_like(text_of(body, "controller_like"))) {
       return "controller_like is one of sense, touch";
+    }
+    if (body.contains("controller_model") && !is_controller_model(text_of(body, "controller_model"))) {
+      return "controller_model is one of shown, hidden";
     }
     for (const char *name : {"kit", "address"}) {
       if (body.contains(name) && !body[name].is_string()) {
@@ -576,6 +596,9 @@ namespace vr_session {
     if (body.contains("controller_like")) {
       controller_like = text_of(body, "controller_like");
     }
+    if (body.contains("controller_model")) {
+      controller_model = text_of(body, "controller_model");
+    }
     return {};
   }
 
@@ -605,7 +628,7 @@ namespace vr_session {
     tree["cannot_start"] = cannot_start(now);
     tree["state"] = device_status(now);
     tree["pc"] = companion_alive(now) ? pc : nlohmann::json::object();
-    tree["settings"] = {{"kit", kit}, {"address", address}, {"glove", glove}, {"grip", grip}, {"input", input}, {"controller_like", controller_like}, {"openxr_switch", openxr_switch}};
+    tree["settings"] = {{"kit", kit}, {"address", address}, {"glove", glove}, {"grip", grip}, {"input", input}, {"controller_like", controller_like}, {"controller_model", controller_model}, {"openxr_switch", openxr_switch}};
     // What the headset playing now has said it has, and which of the two games are getting.
     tree["controllers"] = {{"seen", controllers_seen}, {"in_use", controllers_in_use()}};
     auto &list = tree["holds"] = nlohmann::json::array();

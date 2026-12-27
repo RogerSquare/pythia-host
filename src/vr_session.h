@@ -82,6 +82,8 @@ namespace vr_session {
   bool is_input(std::string_view word);
   /// What games are told the headset's controllers are: "sense" (PlayStation VR2 Sense) or "touch" (Oculus Touch).
   bool is_controller_like(std::string_view word);
+  /// Whether games are given a controller to draw: "shown", or "hidden" (nothing, for a game that draws it over its own gun).
+  bool is_controller_model(std::string_view word);
   /// More tracked controllers than this are not believed of a headset.
   constexpr int most_controllers = 4;
 
@@ -99,6 +101,8 @@ namespace vr_session {
     /// controller as well, so which of the two a game gets has to be said; it is not seen.
     std::string input = "auto";
     std::string controller_like = "sense";
+    /// What a game is given to draw for a controller, and for a bare hand standing in for one.
+    std::string controller_model = "shown";
     std::map<std::string, hands_t> holds;  ///< By Steam app id, or default_hold.
     /// The owner allows SteamVR to be made the PC's OpenXR runtime for the length of a session.
     bool openxr_switch = false;
@@ -172,7 +176,7 @@ namespace vr_session {
      * @brief Hand values by name, as a headset sends them.
      *
      * Names: pitch, yaw, roll, x, y, z for the right hand and the same with "left." in front
-     * for the left; glove; grip; input; controller_like; pause (1 or 0); controllers (how many
+     * for the left; glove; grip; input; controller_like; controller_model; pause (1 or 0); controllers (how many
      * tracked controllers the headset has switched on). Unknown names and values that are not numbers are skipped.
      * Numbers go to the hold of the game the session is running, which gets its own hold the
      * first time; with no session, to the default.

@@ -56,6 +56,19 @@ int main() {
     // A file from a Pythia Host that knows nothing of controllers, and lines that make no sense.
     says = parsed("pitch=0.0000\nglove=grip\ngrip=middle\npause_until=0\n");
     expect(says.input == Input::NotSaid && says.controllerLike == -1, "an older host's file says nothing about input");
+    expect(!says.controllerModelHidden, "a host that says nothing of the drawn controller leaves it drawn");
+    expect(parsed("controller_model=hidden\n").controllerModelHidden, "hidden is hidden");
+    expect(!parsed("controller_model=shown\n").controllerModelHidden && !parsed("controller_model=gone\n").controllerModelHidden,
+           "shown, and any other word, leaves the controller drawn");
+    expect(pythia::DrawnModel(0, false, true) == "{cloudxr}/rendermodels/playstation_vr2_sense_left" &&
+               pythia::DrawnModel(0, false, false) == "{cloudxr}/rendermodels/playstation_vr2_sense_right",
+           "as a PlayStation controller, hand and controller alike are drawn as one");
+    expect(pythia::DrawnModel(1, false, true) == "oculus_quest2_controller_left" &&
+               pythia::DrawnModel(1, false, false) == "oculus_quest2_controller_right",
+           "as an Oculus Touch, both are drawn as SteamVR's own model of one");
+    expect(pythia::DrawnModel(0, true, false) == "{cloudxr}/rendermodels/pythia_none_sense_right" &&
+               pythia::DrawnModel(1, true, true) == "{cloudxr}/rendermodels/pythia_none_touch_left",
+           "hidden, each has the unseen model that stands in for its own");
     says = parsed("input_now=feet\ncontroller_like=wand\nnot a line\n=\ninput_now\n");
     expect(says.input == Input::NotSaid && says.controllerLike == -1, "words that are none of the choices count as not said");
     says = parsed(" input_now = controllers \n");
