@@ -519,6 +519,24 @@ PC's owner: none of that is part of this GPL host or of its installer yet.
 Stages reported by `/vr`: `idle`, `preparing`, `waiting`, `starting`, `playing`, `ending`,
 `failed` (with `message`, in words for the wearer).
 
+### SteamVR by itself
+
+`GET /vr/start?appid=250820` (SteamVR's own number) asks for a session with no game: the wearer
+is in SteamVR's Home, with Steam's environments and whatever they start from SteamVR's own
+dashboard. SteamVR is not in the host's app list, so the host lets that one number through; the
+tray says so if SteamVR is not on the PC.
+
+- Everything up to SteamVR starting is as for a game. Nothing is then started into it: once
+  SteamVR's programs have been up for four seconds the stage is `playing`, with `game` true.
+- SteamVR's Home is switched on for the session (`steamvr.enableHomeApp` in
+  `steamvr.vrsettings`), whatever the owner has. Their own setting comes back with the copy.
+- It ends as a game's session does, and also when SteamVR is closed from inside (its own Exit
+  VR) after it has been up for 30 seconds: that is the wearer leaving, not a fault to start it
+  again over. Gone sooner than that, it fell over, and is started again as for a game.
+- A headset knows the PC can do this from `home` in the `vr` part of the library report
+  (`{"only":[...],"supported":[...],"home":true}`): true where the PC is ready for VR and its
+  tray knows how. An older tray does not send it, and an older host refuses the number.
+
 ### What is put back, and when things go wrong
 
 Other VR software on the PC registers its own SteamVR driver and often owns the OpenXR runtime.

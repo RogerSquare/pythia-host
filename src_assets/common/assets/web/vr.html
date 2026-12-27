@@ -239,9 +239,15 @@
         const first = this.addresses[0]
         return first ? this.$t('fork.vr_address_auto_is', { ip: first.ip }) : this.$t('fork.vr_address_auto')
       },
-      game() { return this.state.name || (this.state.appid ? this.$t('fork.vr_app', { id: this.state.appid }) : '') },
+      // SteamVR's own number in a game's place is SteamVR by itself: nothing was started into it.
+      steamVrAlone() { return this.state.appid === 250820 },
+      game() {
+        if (this.steamVrAlone) return 'SteamVR'
+        return this.state.name || (this.state.appid ? this.$t('fork.vr_app', { id: this.state.appid }) : '')
+      },
       sessionTitle() {
         if (!this.running) return this.$t('fork.vr_no_session')
+        if (this.steamVrAlone) return this.$t('fork.vr_steamvr_alone')
         return this.$t('fork.vr_game_in_vr', { game: this.game })
       },
       sessionDetail() {

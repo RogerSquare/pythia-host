@@ -159,6 +159,33 @@ public sealed class VrSteamFiles
     }
 
     /// <summary>
+    /// Has SteamVR open its own Home when it starts with no game in it: the room with Steam's
+    /// environments, which is what a session of SteamVR by itself is for. An owner who has Home
+    /// switched off gets it for that session only: the copy puts their setting back afterwards.
+    /// </summary>
+    public void ShowHome()
+    {
+        if (ConfigDir is not string config) return;
+        var file = Path.Combine(config, "steamvr.vrsettings");
+        JsonObject settings;
+        try
+        {
+            settings = File.Exists(file) ? JsonNode.Parse(File.ReadAllText(file))!.AsObject() : new JsonObject();
+        }
+        catch (JsonException)
+        {
+            settings = new JsonObject();
+        }
+        if (settings["steamvr"] is not JsonObject steamVr)
+        {
+            steamVr = new JsonObject();
+            settings["steamvr"] = steamVr;
+        }
+        steamVr["enableHomeApp"] = true;
+        File.WriteAllText(file, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    /// <summary>
     /// Puts the copy back and forgets it. A file that was not there when the copy was taken is
     /// removed again. Returns what does not match the copy afterwards (nothing, when all is well).
     /// </summary>

@@ -34,6 +34,10 @@
 
 namespace vr_session {
 
+  /// Steam's number for SteamVR itself. Asked for in a game's place, it means SteamVR by itself:
+  /// no game is started into it, and the wearer is in SteamVR's own Home.
+  constexpr int steamvr_app_id = 250820;
+
   /// How long a pause of the hands' inputs lasts when it is not asked for again (seconds).
   constexpr std::int64_t pause_seconds = 8;
   /// The companion app reports every second; after this long without a report it counts as gone.

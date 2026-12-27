@@ -1884,7 +1884,12 @@ namespace nvhttp {
    * driver and starts the endpoint; `/vr` then says when the device can connect. Answers with
    * `ok` and, when it is false, `message` for the person wearing the headset.
    *
+   * SteamVR's own number (250820) asks for SteamVR by itself: no game is started into it, and
+   * the wearer is in SteamVR's Home. SteamVR is not among the PC's games, so it is let through
+   * by its number; the companion app says so if SteamVR is not on the PC.
+   *
    * @api_examples{/vr/start?appid=418650| GET| null}
+   * @api_examples{/vr/start?appid=250820| GET| null}
    */
   void vr_start(resp_https_t response, req_https_t request) {
     print_req<SunshineHTTPS>(request);
@@ -1901,7 +1906,7 @@ namespace nvhttp {
     } catch (std::exception &) {
       app_id = 0;
     }
-    if (app_id <= 0 || !is_installed_steam_app(app_id)) {
+    if (app_id <= 0 || (app_id != vr_session::steamvr_app_id && !is_installed_steam_app(app_id))) {
       write_vr_json(response, SimpleWeb::StatusCode::client_error_not_found, {{"ok", false}, {"message", "That game is not installed on the PC."}});
       return;
     }

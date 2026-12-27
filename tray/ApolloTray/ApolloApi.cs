@@ -242,7 +242,7 @@ public sealed class ApolloApi : IDisposable
         favorites = favorites.OrderBy(f => f).ToArray(),
         // VR games, installed or not, by Steam's number: the ones that only run in a headset, and
         // the ones that also play on a screen. A device that does not know the field ignores it.
-        vr = VrFor(vr),
+        vr = VrFor(vr, vrFacts),
         setup = SetupFor(steam, vrFacts, deskSound),
     });
 
@@ -274,10 +274,15 @@ public sealed class ApolloApi : IDisposable
     };
 
     /// <summary>The VR games as two lists of Steam numbers, each in order.</summary>
-    public static object VrFor(IReadOnlyDictionary<int, VrKind> vr) => new
+    /// <param name="facts">
+    /// What this PC has for VR. Where it is ready, a headset is also told `home`: that SteamVR can
+    /// be opened by itself here, with no game, for its own Home (asked for by SteamVR's number).
+    /// </param>
+    public static object VrFor(IReadOnlyDictionary<int, VrKind> vr, VrFacts facts) => new
     {
         only = vr.Where(g => g.Value == VrKind.Only).Select(g => g.Key).OrderBy(id => id).ToArray(),
         supported = vr.Where(g => g.Value == VrKind.Supported).Select(g => g.Key).OrderBy(id => id).ToArray(),
+        home = facts.Ready,
     };
 
     /// <summary>

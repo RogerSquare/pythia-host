@@ -634,6 +634,7 @@
     "vr_end": "End VR session",
     "vr_no_session": "No VR session",
     "vr_game_in_vr": "{game} in VR",
+    "vr_steamvr_alone": "SteamVR by itself",
     "vr_app": "App {id}",
     "vr_no_tray": "Pythia Host's tray app is not running. VR games are started by it, as the person signed in to this PC.",
     "vr_idle_desc": "Start a VR game from the game list on a Vision Pro.",

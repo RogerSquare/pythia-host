@@ -261,7 +261,7 @@ public partial class App : Application
             $"vr games, only in a headset: {VrNames(vr, VrKind.Only, names)}",
             $"vr games, also on a screen: {VrNames(vr, VrKind.Supported, names)}",
             $"streaming devices are told: {System.Text.Json.JsonSerializer.Serialize(ApolloApi.SetupFor(steam, vrFacts, PcCheck.HandoffPresent()))}",
-            $"streaming devices are told, vr: {System.Text.Json.JsonSerializer.Serialize(ApolloApi.VrFor(vr))}",
+            $"streaming devices are told, vr: {System.Text.Json.JsonSerializer.Serialize(ApolloApi.VrFor(vr, vrFacts))}",
             $"first start for this account: {SetupState.FirstStartForThisAccount()}",
             "",
         };
@@ -586,7 +586,7 @@ public partial class App : Application
             var order = orders.Asked[^1];
             if (order.Start)
             {
-                Log.Info($"VR: {(order.Device.Length > 0 ? order.Device : "a device")} asked for game {order.AppId} in VR"
+                Log.Info($"VR: {(order.Device.Length > 0 ? order.Device : "a device")} asked for {(order.AppId == SteamVr.SteamVrAppId ? "SteamVR by itself" : $"game {order.AppId} in VR")}"
                     + (order.Address.Length > 0 ? $" from {order.Address}" : ""));
                 _ = _vr.StartAsync(order.AppId, new VrKit(orders.Kit), orders.Address, order.Address);
             }

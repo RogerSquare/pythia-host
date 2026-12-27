@@ -63,8 +63,10 @@ public static class SteamVrSelfTest
         Check("together: listed by SteamVR beats a store 'no'", among[518580] == VrKind.Supported);
 
         // What devices are sent
-        var sent = System.Text.Json.JsonSerializer.Serialize(ApolloApi.VrFor(among));
-        Check($"sent: two lists in order ({sent})", sent == "{\"only\":[620980],\"supported\":[275850,418650,518580]}");
+        var sent = System.Text.Json.JsonSerializer.Serialize(ApolloApi.VrFor(among, new VrFacts(SteamVr: true, Card: true, Driver: true, Ready: true, Games: 3)));
+        Check($"sent: two lists in order, and that SteamVR can be opened by itself ({sent})", sent == "{\"only\":[620980],\"supported\":[275850,418650,518580],\"home\":true}");
+        var sentUnready = System.Text.Json.JsonSerializer.Serialize(ApolloApi.VrFor(among, new VrFacts(SteamVr: true, Card: false, Driver: false, Ready: false, Games: 3)));
+        Check("sent: not offered by itself on a PC that is not ready for VR", sentUnready.EndsWith("\"home\":false}"));
 
         // Answers kept, in a folder of their own
         var before = SteamVr.Dir;
@@ -126,6 +128,24 @@ public static class SteamVrSelfTest
             Check("files: byte for byte as before", File.ReadAllText(pathsFile) == pathsBefore
                 && File.ReadAllText(Path.Combine(config, "steamvr.vrsettings")) == settingsBefore
                 && File.ReadAllText(Path.Combine(config, "chaperone_info.vrchap")) == roomBefore);
+
+            // SteamVR by itself: its Home is switched on for the session, whatever the owner has, and
+            // their setting is back afterwards.
+            var homeOff = "{ \"steamvr\" : { \"enableHomeApp\" : false, \"lastVersionNotice\" : \"2.9\" }, \"other\" : { \"kept\" : 1 } }";
+            File.WriteAllText(Path.Combine(config, "steamvr.vrsettings"), homeOff);
+            files.TakeCopy();
+            files.ShowHome();
+            var during = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(config, "steamvr.vrsettings")))!;
+            Check("files: Home is on for a session of SteamVR by itself", during["steamvr"]!["enableHomeApp"]!.GetValue<bool>()
+                && during["steamvr"]!["lastVersionNotice"]!.GetValue<string>() == "2.9" && during["other"]!["kept"]!.GetValue<int>() == 1);
+            Check("files: and the owner's own setting is back after it", files.PutBack().Count == 0 && File.ReadAllText(Path.Combine(config, "steamvr.vrsettings")) == homeOff);
+            File.WriteAllText(Path.Combine(config, "steamvr.vrsettings"), "{ }");
+            files.TakeCopy();
+            files.ShowHome();
+            Check("files: Home is switched on in settings that say nothing of it",
+                System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(config, "steamvr.vrsettings")))!["steamvr"]!["enableHomeApp"]!.GetValue<bool>());
+            files.PutBack();
+            File.WriteAllText(Path.Combine(config, "steamvr.vrsettings"), settingsBefore);
 
             // A PC whose SteamVR never wrote a room: ours is made for the session and removed after it.
             File.Delete(Path.Combine(config, "chaperone_info.vrchap"));

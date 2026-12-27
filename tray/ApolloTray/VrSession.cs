@@ -143,6 +143,8 @@ public sealed class VrSession : IDisposable
     static readonly TimeSpan SteamVrSettles = TimeSpan.FromSeconds(4);
     /// <summary>A game gone sooner than this after it came up closed itself; later, the wearer quit it.</summary>
     static readonly TimeSpan PlayedForReal = TimeSpan.FromSeconds(90);
+    /// <summary>SteamVR by itself, gone later than this after it came up, was closed by the wearer; sooner, it fell over.</summary>
+    static readonly TimeSpan HomeForReal = TimeSpan.FromSeconds(30);
     const int QuickExits = 2;
 
     readonly VrSteamFiles _files;
@@ -155,6 +157,12 @@ public sealed class VrSession : IDisposable
     string? _pairPicture;
     /// <summary>The game's folder in Steam's library: what runs from it is the game.</summary>
     string? _gameFolder;
+    /// <summary>
+    /// The session is of SteamVR by itself (asked for by SteamVR's own number): no game is started
+    /// into it, and SteamVR's Home is what the wearer is in. It ends when the headset asks, when
+    /// the headset stays away, or when SteamVR is closed from inside it.
+    /// </summary>
+    bool _alone;
     volatile bool _headset;
     DateTime _headsetSeen;
     DateTime _launched;
@@ -206,7 +214,8 @@ public sealed class VrSession : IDisposable
             if (_status == status) return;
             _status = status;
         }
-        Log.Info($"VR: {status.Stage}" + (status.AppId != 0 ? $", game {status.AppId}" : "") + (status.Headset ? ", headset connected" : "")
+        Log.Info($"VR: {status.Stage}" + (status.AppId == SteamVr.SteamVrAppId ? ", SteamVR by itself" : status.AppId != 0 ? $", game {status.AppId}" : "")
+            + (status.Headset ? ", headset connected" : "")
             + (status.Message != null ? $". {status.Message}" : ""));
         Changed?.Invoke();
     }
@@ -276,13 +285,16 @@ public sealed class VrSession : IDisposable
             var ip = VrAddress.Choose(address, VrAddress.All())
                 ?? throw new InvalidOperationException("This PC has no network address a headset could reach.");
 
-            _gameFolder = GameFolder(appId)
+            // SteamVR's own number asks for SteamVR by itself: there is no game to find or to close.
+            _alone = appId == SteamVr.SteamVrAppId;
+            _gameFolder = _alone ? null : GameFolder(appId)
                 ?? throw new InvalidOperationException("That game is not installed in Steam on this PC.");
             CloseGame(_gameFolder);
             CloseSteamVr();
             _files.TakeCopy();
             _files.UseOnly(kit.Driver);
             _files.SetRoom();
+            if (_alone) _files.ShowHome();
 
             _headset = false;
             ForgetStarts();
@@ -565,6 +577,15 @@ public sealed class VrSession : IDisposable
         var steamVr = names.Contains("vrserver", StringComparer.OrdinalIgnoreCase) && names.Contains("vrcompositor", StringComparer.OrdinalIgnoreCase);
         if (!steamVr)
         {
+            // SteamVR by itself, up for a while and now gone: the wearer closed it from inside
+            // (its own Exit VR), or someone did at the PC. That is the end of the session, not a
+            // fault to start it again over.
+            if (_alone && _steamVrUp is DateTime wasUp && now - wasUp >= HomeForReal)
+            {
+                Log.Info($"VR: SteamVR was closed after {(now - wasUp).TotalMinutes:0} min; ending the session with it");
+                _ = EndAsync();
+                return;
+            }
             _steamVrUp = null;
             _gameUp = null;         // a game does not outlive its SteamVR in any way worth keeping
             if (now - _steamVrAsked < BetweenSteamVrStarts) return;
@@ -580,6 +601,14 @@ public sealed class VrSession : IDisposable
             return;
         }
         _steamVrUp ??= now;
+
+        // SteamVR by itself: nothing is started into it. Its Home comes up by itself, and once
+        // SteamVR has had its moment the headset is told it has what it asked for.
+        if (_alone)
+        {
+            if (now - _steamVrUp >= SteamVrSettles) Change(s => s with { Stage = VrStage.Playing, Game = true });
+            return;
+        }
 
         // Steam's "running app" names SteamVR itself while a VR game runs: look for the game's own programs.
         var game = _gameFolder != null && new GameFamily(_gameFolder).Refresh(Native.Processes());
