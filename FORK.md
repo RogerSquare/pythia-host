@@ -80,6 +80,7 @@ Toolchain known to work (2026-10): GCC 16.2, CMake 4.4, mingw-w64 15.
 
 ```powershell
 .\scripts\fork\deploy.ps1     # UAC prompt; stops the service, swaps the programs and assets, restarts
+.\scripts\fork\deploy-web.ps1 -UndoDir <folder>   # UAC prompt; only the web console's pages, no restart; keeps the old pages in <folder>
 ```
 
 - The first deploy snapshots the original install (minus `config\`) to

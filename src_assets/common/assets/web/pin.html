@@ -12,7 +12,7 @@
     .seg button { height: 28px; padding: 0 14px; border: none; border-radius: 3px; background: transparent; color: var(--fl-text-2); font: inherit; font-size: 13px; cursor: pointer; }
     .seg button[aria-pressed=true] { background: var(--fl-accent-fill); color: var(--fl-on-accent); font-weight: 600; }
     .row-icon { width: 20px; flex: none; color: var(--fl-text); }
-    .exp { background: var(--fl-card); border: 1px solid var(--fl-stroke); border-radius: var(--fl-radius-card); }
+    .exp { background: var(--fl-card); border: 1px solid var(--fl-stroke); border-radius: var(--fl-radius-card); scroll-margin-top: 16px; }
     .exp-head { width: 100%; display: flex; align-items: center; gap: 16px; min-height: 68px; padding: 12px 20px; border: none; background: transparent; color: var(--fl-text); font: inherit; text-align: left; cursor: pointer; border-radius: var(--fl-radius-card); }
     .exp-head:hover { background: var(--fl-card-2); }
     .exp-chev { transition: transform .15s ease; }
@@ -686,6 +686,7 @@
           const open = new Set(this.clients.filter((c) => c.open).map((c) => c.uuid))
           if (keepOpen) open.add(keepOpen)
           const hash = location.hash.slice(1)
+          const first = !this.clients.length
           this.clients = (response.named_certs || []).map((c) => {
             const prev = this.clients.find((p) => p.uuid === c.uuid)
             return {
@@ -698,6 +699,16 @@
               confirmUnpair: false,
             }
           })
+          // Come here for one device (its line on the home page leads to "pin#<its id>"): its
+          // settings are open, so the page stands at them. The list arrives after the page has
+          // loaded, when the browser has already looked for the id and not found it; without
+          // this the page stays at its top and the open settings are a screen or two further down.
+          if (first && this.clients.some((c) => c.uuid === hash)) {
+            this.$nextTick(() => {
+              const row = document.getElementById(hash)
+              if (row) row.scrollIntoView({ block: 'start', behavior: 'instant' })
+            })
+          }
         } catch (e) {
           console.error(e)
         }
