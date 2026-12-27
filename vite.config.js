@@ -73,6 +73,7 @@ export default defineConfig({
                 pin: resolve(assetsSrcPath, 'pin.html'),
                 troubleshooting: resolve(assetsSrcPath, 'troubleshooting.html'),
                 vr: resolve(assetsSrcPath, 'vr.html'),
+                places: resolve(assetsSrcPath, 'places.html'),
                 welcome: resolve(assetsSrcPath, 'welcome.html'),
                 login: resolve(assetsSrcPath, 'login.html')
             },

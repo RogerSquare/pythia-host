@@ -29,6 +29,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 
 // lib includes
 #include <nlohmann/json.hpp>
@@ -69,4 +70,37 @@ namespace places {
 
   /// Whether a file can be a place's picture, going by its ending.
   bool is_picture(const std::filesystem::path &file);
+
+  // ---- Changing the folder: for the PC's owner, from the web console. Never for a device. ----
+
+  /**
+   * @brief Whether text can be a place's name: 1 to 80 bytes, no dot (a dot would make it read
+   * as another place's part), none of `\ / : * ? " < > |`, no control character, and no
+   * space at either end. It becomes a file's name as it is.
+   */
+  bool is_name(const std::string &name);
+
+  /**
+   * @brief Adds a place, or a small picture for one.
+   * @param name The place's name. For part "card", the name of a place that is there.
+   * @param ending "jpg", "jpeg", "png", "heic" or "heif" for part "picture"; a card is a jpg.
+   * @param part "picture" (a new place) or "card".
+   * @return Empty when it is done; otherwise why not, in words for a person. Nothing that is
+   * there is ever written over by a new place.
+   */
+  std::string add(const std::filesystem::path &dir, const std::string &name, const std::string &ending, const std::string &part, std::string_view bytes);
+
+  /// Gives a place, and every part of it, a new name. Empty when done; otherwise why not.
+  std::string rename(const std::filesystem::path &dir, const std::string &id, const std::string &name);
+
+  /**
+   * @brief Takes a place out of what is offered: its picture and parts are moved into the
+   * folder "Removed" inside the places folder, which is not offered. Nothing is deleted;
+   * moving the files back brings the place back.
+   * @return Empty when done; otherwise why not.
+   */
+  std::string remove(const std::filesystem::path &dir, const std::string &id);
+
+  /// How many places stand in "Removed".
+  int removed_count(const std::filesystem::path &dir);
 }  // namespace places

@@ -635,6 +635,22 @@ lists that folder and fetches from it. `src/places.{h,cpp}`, handlers in `src/nv
 - The headset app's capture tools put a finished place there
   (`tools/environments/publish_place.py` in the app's repository).
 
+- **For the PC's owner: the Places page of the web console** (`places.html`, 2026-12-27). It
+  shows what the folder offers, each place with its small picture, size and what it includes
+  (depth, motion, a 3D model), and lets them rename a place, take one out, and add one by
+  dropping a 360-degree picture on the page. Behind it, on the console's port and for its
+  signed-in owner only: `GET /api/places` (the list a device gets, plus `removed`),
+  `GET /api/places/file?id=&part=`, `POST /api/places/rename {id, name}`,
+  `POST /api/places/remove {id}` and `POST /api/places/add?name=&ending=&part=` with the
+  picture as the body (`application/octet-stream`, which a page on another site cannot send
+  unasked). A name becomes a file's name as it is: no dot (a dot would make it read as
+  another place's part) and none of `\ / : * ? " < > |`. Renaming takes every part along and
+  stops, with nothing moved, if a file is in the way. Taking a place out moves its files to
+  `Removed` inside the folder, which is not offered: nothing is deleted from a web page, and
+  moving the files back brings the place back. Adding never writes over a place that is
+  there; the page makes the new place's small picture itself (the middle of the picture,
+  640 by 360, as the headset app does) and sends it after.
+
 Not there: a setting for the folder in the web console, and sound for a place.
 
 ## Tests

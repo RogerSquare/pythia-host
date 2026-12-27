@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="auto">
+
+<head>
+  <%- header %>
+  <style>
+    .pl-page { display: flex; flex-direction: column; gap: 28px; }
+    .pl-head { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+    .pl-folder { font-family: Consolas, 'Cascadia Mono', monospace; font-size: 12px; user-select: all; overflow-wrap: anywhere; }
+    /* Adding: one target for a dropped picture, which is also a button */
+    .pl-drop { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding: 20px; border: 1px dashed var(--fl-stroke-strong, var(--fl-stroke)); border-radius: var(--fl-radius-card); background: var(--fl-card); }
+    .pl-drop.over { border-color: var(--fl-accent); background: var(--fl-sel); }
+    .pl-drop-art { width: 160px; aspect-ratio: 16 / 9; flex: none; border-radius: var(--fl-radius); background: var(--fl-card-2); display: flex; align-items: center; justify-content: center; overflow: hidden; color: var(--fl-text-2); }
+    .pl-drop-art img { width: 100%; height: 100%; object-fit: cover; }
+    .pl-drop-text { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+    .pl-drop-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .pl-drop-form .form-control { flex: 1 1 220px; max-width: 360px; }
+    .pl-bar { height: 4px; border-radius: 2px; background: var(--fl-stroke); overflow: hidden; max-width: 360px; }
+    .pl-bar > div { height: 100%; background: var(--fl-accent); transition: width .15s linear; }
+    /* The places */
+    .pl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+    .pl-card { background: var(--fl-card); border: 1px solid var(--fl-stroke); border-radius: var(--fl-radius-card); overflow: hidden; display: flex; flex-direction: column; }
+    .pl-art { aspect-ratio: 16 / 9; background: var(--fl-card-2); display: flex; align-items: center; justify-content: center; color: var(--fl-text-2); }
+    .pl-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .pl-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+    .pl-name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+    .pl-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+    .pl-msg { font-size: 12px; }
+    .pl-msg.bad { color: var(--bs-danger-text-emphasis, #c42b1c); }
+  </style>
+</head>
+
+<body id="app" v-cloak>
+  <Navbar></Navbar>
+  <div id="content" class="container pl-page">
+    <div class="pl-head">
+      <div style="flex: 1 1 320px; min-width: 0;">
+        <h1 class="m-0">{{ $t('fork.nav_places') }}</h1>
+        <p class="fl-muted m-0 mt-2">{{ $t('fork.places_intro') }}</p>
+      </div>
+    </div>
+
+    <div class="alert alert-danger m-0" v-if="error">{{ error }}</div>
+
+    <!-- Add one -->
+    <section :aria-label="$t('fork.places_add')">
+      <div class="pl-drop" :class="{ over: dragging }"
+           @dragover.prevent="dragging = true" @dragleave.prevent="dragging = false" @drop.prevent="dropped">
+        <div class="pl-drop-art" aria-hidden="true">
+          <img v-if="pick && pick.preview" :src="pick.preview" alt="">
+          <svg v-else width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 26 13 14l7 9 4-5 8 8"/><circle cx="25" cy="10" r="2.5"/></svg>
+        </div>
+        <div class="pl-drop-text">
+          <div>
+            <div style="font-size: 15px; font-weight: 600;">{{ pick ? pick.file.name : $t('fork.places_add') }}</div>
+            <div class="fl-muted" style="font-size: 13px;">{{ pick ? pickDetail : $t('fork.places_add_desc') }}</div>
+          </div>
+          <form class="pl-drop-form" @submit.prevent="add">
+            <template v-if="pick">
+              <label class="visually-hidden" for="new-name">{{ $t('fork.name') }}</label>
+              <input id="new-name" class="form-control" v-model="pick.name" :placeholder="$t('fork.name')" maxlength="80" spellcheck="false" autocomplete="off" :disabled="adding" @input="addMsg = ''">
+              <button type="submit" class="btn btn-primary" :disabled="adding || !nameOk(pick.name)">{{ adding ? $t('fork.places_adding', { percent: progress }) : $t('config.add') }}</button>
+              <button type="button" class="btn btn-secondary" :disabled="adding" @click="clearPick">{{ $t('_common.cancel') }}</button>
+            </template>
+            <button v-else type="button" class="btn btn-secondary" @click="$refs.file.click()">{{ $t('fork.places_choose') }}</button>
+            <input ref="file" type="file" class="visually-hidden" tabindex="-1" accept=".jpg,.jpeg,.png,.heic,.heif,image/jpeg,image/png,image/heic,image/heif" @change="chosen">
+          </form>
+          <div class="pl-bar" v-if="adding" role="progressbar" :aria-valuenow="progress" aria-valuemin="0" aria-valuemax="100"><div :style="{ width: progress + '%' }"></div></div>
+          <div class="pl-msg" :class="{ bad: !addOk }" v-if="addMsg" role="status">{{ addMsg }}</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- What this PC offers -->
+    <section aria-labelledby="have-h" v-if="loaded">
+      <h2 id="have-h" class="h3 mb-3">{{ $t('fork.places_offered', { count: places.length }) }}</h2>
+      <div v-if="!places.length" class="fl-row" style="border-radius: var(--fl-radius-card);">
+        <div class="fl-row-desc">{{ $t('fork.places_none') }}</div>
+      </div>
+      <div class="pl-grid">
+        <article v-for="p in places" :key="p.id" class="pl-card">
+          <div class="pl-art">
+            <img v-if="p.card" :src="cardUrl(p)" :alt="$t('fork.places_view_of', { name: p.name })" loading="lazy">
+            <svg v-else width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 26 13 14l7 9 4-5 8 8"/><circle cx="25" cy="10" r="2.5"/></svg>
+          </div>
+          <div class="pl-body">
+            <form v-if="p.editing" class="d-flex gap-2 flex-wrap" @submit.prevent="rename(p)">
+              <label class="visually-hidden" :for="'name-' + p.id">{{ $t('fork.name') }}</label>
+              <input :id="'name-' + p.id" class="form-control" style="flex: 1 1 140px;" v-model="p.draft" maxlength="80" spellcheck="false" autocomplete="off" :disabled="p.busy">
+              <button type="submit" class="btn btn-primary" :disabled="p.busy || !nameOk(p.draft)">{{ $t('_common.save') }}</button>
+              <button type="button" class="btn btn-secondary" :disabled="p.busy" @click="p.editing = false; p.msg = ''">{{ $t('_common.cancel') }}</button>
+            </form>
+            <div v-else>
+              <div class="pl-name">{{ p.name }}</div>
+              <div class="fl-muted" style="font-size: 12px;">{{ detail(p) }}</div>
+              <div class="fl-muted pl-parts" style="font-size: 12px;" v-if="kinds(p).length">{{ $t('fork.places_includes', { parts: kinds(p).join(', ') }) }}</div>
+            </div>
+            <div class="pl-acts" v-if="p.confirm">
+              <span class="fl-muted align-self-center" style="font-size: 13px; flex: 1 1 100%;">{{ $t('fork.places_remove_ask') }}</span>
+              <button type="button" class="btn btn-danger btn-sm" :disabled="p.busy" @click="remove(p)">{{ $t('fork.remove') }}</button>
+              <button type="button" class="btn btn-secondary btn-sm" :disabled="p.busy" @click="p.confirm = false">{{ $t('_common.cancel') }}</button>
+            </div>
+            <div class="pl-acts" v-else-if="!p.editing">
+              <button type="button" class="btn btn-secondary btn-sm" @click="p.draft = p.name; p.editing = true; p.msg = ''">{{ $t('fork.places_rename') }}</button>
+              <a class="btn btn-secondary btn-sm" :href="pictureUrl(p)" target="_blank" rel="noopener">{{ $t('fork.places_open') }}</a>
+              <button type="button" class="btn btn-secondary btn-sm" @click="p.confirm = true; p.msg = ''">{{ $t('fork.remove') }}</button>
+            </div>
+            <div class="pl-msg bad" v-if="p.msg" role="status">{{ p.msg }}</div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Where they are kept -->
+    <section class="fl-group mb-0" aria-labelledby="where-h" v-if="loaded">
+      <h2 id="where-h">{{ $t('fork.places_folder') }}</h2>
+      <div class="fl-row">
+        <div class="fl-row-text">
+          <div class="fl-row-title pl-folder">{{ folder }}</div>
+          <div class="fl-row-desc">{{ $t('fork.places_folder_desc') }}</div>
+        </div>
+      </div>
+      <div class="fl-row" v-if="removed">
+        <div class="fl-row-text">
+          <div class="fl-row-title">{{ $t('fork.places_removed', { count: removed }) }}</div>
+          <div class="fl-row-desc">{{ $t('fork.places_removed_desc') }} <span class="pl-folder">{{ folder }}\Removed</span></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+
+<script type="module">
+  import { createApp } from 'vue'
+  import { initApp } from './init'
+  import Navbar from './Navbar.vue'
+  import { getPlaces, renamePlace, removePlace, addPlace } from './fork_api'
+
+  // A place's name becomes a file's name as it is: no dot, none of \ / : * ? " < > |.
+  const NAME = /^[^\\/:*?"<>|.\x00-\x1f\x7f]{1,80}$/
+  const ENDINGS = ['jpg', 'jpeg', 'png', 'heic', 'heif']
+  // The names of a place's parts, in words. Any other part is shown by its own name.
+  const KINDS = { depth: 'depth', motion: 'motion', scan: 'model' }
+
+  const mb = (bytes) => bytes >= 1048576 ? (bytes / 1048576).toFixed(bytes >= 104857600 ? 0 : 1) + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB'
+
+  /**
+   * A small picture of what is ahead in a 360-degree picture: its middle, 640 by 360, as the
+   * headset app makes one. Null where the browser cannot read the picture (HEIC, mostly).
+   */
+  async function cardOf(file, width, height) {
+    try {
+      const w = Math.round(width / 4), h = Math.round(w * 9 / 16)
+      const bitmap = await createImageBitmap(file, Math.round((width - w) / 2), Math.round((height - h) / 2), w, h, { resizeWidth: 640, resizeHeight: 360, resizeQuality: 'high' })
+      const canvas = document.createElement('canvas')
+      canvas.width = 640; canvas.height = 360
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, 640, 360)
+      bitmap.close()
+      return await new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.82))
+    } catch (e) {
+      console.warn('No small picture could be made:', e)
+      return null
+    }
+  }
+
+  /** The picture's size in pixels. Null if the browser cannot read it (HEIC, mostly). */
+  async function sizeOf(file) {
+    return await new Promise((done) => {
+      const url = URL.createObjectURL(file)
+      const img = new Image()
+      img.onload = () => { done({ width: img.naturalWidth, height: img.naturalHeight }); URL.revokeObjectURL(url) }
+      img.onerror = () => { done(null); URL.revokeObjectURL(url) }
+      img.src = url
+    })
+  }
+
+  const app = createApp({
+    components: { Navbar },
+    data() {
+      return {
+        loaded: false, error: '', folder: '', removed: 0, places: [],
+        dragging: false, pick: null, adding: false, progress: 0, addMsg: '', addOk: true,
+        stamp: Date.now(),
+      }
+    },
+    computed: {
+      pickDetail() {
+        const p = this.pick
+        const parts = [mb(p.file.size)]
+        if (p.size) parts.push(`${p.size.width} × ${p.size.height}`)
+        if (p.size && Math.abs(p.size.width / p.size.height - 2) > 0.02) parts.push(this.$t('fork.places_not_360'))
+        if (!p.size) parts.push(this.$t('fork.places_no_preview'))
+        return parts.join(' · ')
+      },
+    },
+    created() {
+      this.refresh()
+    },
+    methods: {
+      nameOk(name) { return NAME.test(name || '') && name.trim() === name },
+      cardUrl(p) { return `./api/places/file?id=${encodeURIComponent(p.id)}&part=card&v=${p.modified}-${this.stamp}` },
+      pictureUrl(p) { return `./api/places/file?id=${encodeURIComponent(p.id)}&part=picture` },
+      kinds(p) {
+        const names = Object.keys(p.parts || {})
+        const found = []
+        for (const [lead, word] of Object.entries(KINDS)) {
+          if (names.some((n) => n === lead || n.startsWith(lead + '-'))) found.push(this.$t('fork.places_kind_' + word))
+        }
+        return found
+      },
+      detail(p) {
+        const all = p.bytes + Object.values(p.parts || {}).reduce((sum, part) => sum + part.bytes, 0)
+        const when = new Date(p.modified * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+        return `${mb(all)} · ${when}`
+      },
+      take(tree) {
+        this.folder = tree.folder
+        this.removed = tree.removed || 0
+        const before = new Map(this.places.map((p) => [p.id, p]))
+        this.places = (tree.places || []).map((p) => ({ ...p, editing: false, draft: p.name, confirm: false, busy: false, msg: before.get(p.id)?.msg || '' }))
+        this.loaded = true
+      },
+      async refresh() {
+        try {
+          this.take(await getPlaces())
+          this.error = ''
+        } catch (e) {
+          this.error = e.message
+        }
+      },
+      async rename(p) {
+        p.busy = true; p.msg = ''
+        try {
+          this.take(await renamePlace(p.id, p.draft))
+        } catch (e) {
+          p.msg = e.message
+        } finally {
+          p.busy = false
+        }
+      },
+      async remove(p) {
+        p.busy = true; p.msg = ''
+        try {
+          this.take(await removePlace(p.id))
+        } catch (e) {
+          p.msg = e.message; p.confirm = false
+        } finally {
+          p.busy = false
+        }
+      },
+      // ---- adding ----
+      dropped(e) {
+        this.dragging = false
+        const file = [...(e.dataTransfer?.files || [])][0]
+        if (file) this.picked(file)
+      },
+      chosen(e) {
+        const file = e.target.files[0]
+        e.target.value = ''
+        if (file) this.picked(file)
+      },
+      async picked(file) {
+        this.clearPick()
+        const dot = file.name.lastIndexOf('.')
+        const ending = dot > 0 ? file.name.slice(dot + 1).toLowerCase() : ''
+        if (!ENDINGS.includes(ending)) {
+          this.addMsg = this.$t('fork.places_wrong_kind'); this.addOk = false
+          return
+        }
+        // The file's own name, without what a place's name may not have.
+        const name = file.name.slice(0, dot).replace(/[\\/:*?"<>|.\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
+        this.pick = { file, ending, name, size: null, card: null, preview: '' }
+        // As the page holds it: what was just put in is not the same thing to compare with.
+        const pick = this.pick
+        const size = await sizeOf(file)
+        if (this.pick !== pick) return
+        pick.size = size
+        // Its small picture: shown here now, and sent after the picture itself.
+        const card = size ? await cardOf(file, size.width, size.height) : null
+        if (this.pick !== pick) return
+        pick.card = card
+        if (card) pick.preview = URL.createObjectURL(card)
+      },
+      clearPick() {
+        if (this.pick?.preview) URL.revokeObjectURL(this.pick.preview)
+        this.pick = null; this.addMsg = ''; this.addOk = true; this.progress = 0
+      },
+      async add() {
+        const pick = this.pick
+        if (!pick || this.adding || !this.nameOk(pick.name)) return
+        this.adding = true; this.addMsg = ''; this.progress = 0
+        try {
+          let tree = await addPlace(pick.name, pick.ending, 'picture', pick.file, (share) => { this.progress = Math.round(share * 100) })
+          // Its small picture, for this page and for a headset's list. Without one it is still a place.
+          if (pick.card) {
+            try { tree = await addPlace(pick.name, 'jpg', 'card', pick.card) } catch (e) { console.warn(e) }
+          }
+          const name = pick.name
+          this.clearPick()
+          this.stamp = Date.now()
+          this.take(tree)
+          this.addMsg = this.$t('fork.places_added', { name }); this.addOk = true
+        } catch (e) {
+          this.addMsg = e.message; this.addOk = false
+        } finally {
+          this.adding = false
+        }
+      },
+    },
+  })
+
+  initApp(app)
+</script>

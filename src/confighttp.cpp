@@ -37,6 +37,7 @@
 #include "logging.h"
 #include "network.h"
 #include "nvhttp.h"
+#include "places.h"
 #include "platform/common.h"
 #include "process.h"
 #include "rtsp.h"
@@ -1433,6 +1434,164 @@ namespace confighttp {
     response->write(content, headers);
   }
 
+  // ---- Places (fork) -----------------------------------------------------------------------
+  //
+  // The folder of pictures this PC offers paired devices as places (places.h), for its owner:
+  // to see what is in it, name and take out places, and add one from a picture.
+
+  /**
+   * @brief The Places page of the web UI.
+   */
+  void getPlacesPage(resp_https_t response, req_https_t request) {
+    if (!authenticate(response, request, true)) {
+      return;
+    }
+
+    print_req(request);
+
+    std::string content = file_handler::read_file(WEB_DIR "places.html");
+    SimpleWeb::CaseInsensitiveMultimap headers;
+    headers.emplace("Content-Type", "text/html; charset=utf-8");
+    headers.emplace("X-Frame-Options", "DENY");
+    headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
+    response->write(content, headers);
+  }
+
+  /// What the folder offers, as a device is told it, and how many places stand in "Removed".
+  static nlohmann::json places_overview() {
+    const auto dir = places::folder();
+    places::make_folder(dir);
+    auto tree = places::list(dir);
+    tree["removed"] = places::removed_count(dir);
+    tree["status"] = true;
+    return tree;
+  }
+
+  /**
+   * @brief The places this PC offers (fork).
+   *
+   * @api_examples{/api/places| GET| null}
+   */
+  void getPlaces(resp_https_t response, req_https_t request) {
+    if (!authenticate(response, request)) {
+      return;
+    }
+
+    print_req(request);
+
+    send_response(response, places_overview());
+  }
+
+  /**
+   * @brief A place's picture, or one of its parts (fork), by the names /api/places gave.
+   *
+   * @api_examples{/api/places/file?id=Crypt%20room.jpg&part=card| GET| null}
+   */
+  void getPlaceFile(resp_https_t response, req_https_t request) {
+    if (!authenticate(response, request)) {
+      return;
+    }
+
+    const auto args = request->parse_query_string();
+    const auto arg = [&](const char *name, const char *otherwise) {
+      const auto found = args.find(name);
+      return found == args.end() ? std::string {otherwise} : found->second;
+    };
+    const auto file = places::file(places::folder(), arg("id", ""), arg("part", "picture"));
+    if (!file) {
+      not_found(response, request);
+      return;
+    }
+    std::ifstream in(*file, std::ios::binary);
+    if (!in) {
+      not_found(response, request);
+      return;
+    }
+    SimpleWeb::CaseInsensitiveMultimap headers;
+    headers.emplace("Content-Type", places::content_type(*file));
+    // A place can be renamed or replaced under the same address: not kept by the browser.
+    headers.emplace("Cache-Control", "no-store");
+    headers.emplace("X-Frame-Options", "DENY");
+    response->write(SimpleWeb::StatusCode::success_ok, in, headers);
+  }
+
+  /**
+   * @brief Adds a place from a picture (fork). The request's body is the picture itself.
+   *
+   * `name` is the place's name; `ending` the picture's file ending (jpg, jpeg, png, heic, heif);
+   * `part` is "picture" for a new place (the default) or "card" for the small picture of a
+   * place that is there. Nothing that is there is written over by a new place.
+   *
+   * @api_examples{/api/places/add?name=Beach&ending=jpg| POST| (the picture's bytes, as application/octet-stream)}
+   */
+  void addPlace(resp_https_t response, req_https_t request) {
+    // Not a kind of body a page on another site can send without asking first.
+    if (!validateContentType(response, request, "application/octet-stream") || !authenticate(response, request)) {
+      return;
+    }
+
+    print_req(request);
+
+    const auto args = request->parse_query_string();
+    const auto arg = [&](const char *name, const char *otherwise) {
+      const auto found = args.find(name);
+      return found == args.end() ? std::string {otherwise} : found->second;
+    };
+    const std::string bytes {std::istreambuf_iterator<char> {request->content}, std::istreambuf_iterator<char> {}};
+    if (const auto wrong = places::add(places::folder(), arg("name", ""), arg("ending", ""), arg("part", "picture"), bytes); !wrong.empty()) {
+      bad_request(response, request, wrong);
+      return;
+    }
+    send_response(response, places_overview());
+  }
+
+  /**
+   * @brief Gives a place and its parts a new name (fork).
+   *
+   * @api_examples{/api/places/rename| POST| {"id":"Crypt room.jpg","name":"The crypt"}}
+   */
+  void renamePlace(resp_https_t response, req_https_t request) {
+    if (!validateContentType(response, request, "application/json") || !authenticate(response, request)) {
+      return;
+    }
+
+    print_req(request);
+
+    auto body = json_body(response, request);
+    if (!body) {
+      return;
+    }
+    if (const auto wrong = places::rename(places::folder(), body->value("id", ""), body->value("name", "")); !wrong.empty()) {
+      bad_request(response, request, wrong);
+      return;
+    }
+    send_response(response, places_overview());
+  }
+
+  /**
+   * @brief Takes a place out of what is offered (fork): its files move to "Removed" in the
+   *        places folder. Nothing is deleted.
+   *
+   * @api_examples{/api/places/remove| POST| {"id":"Crypt room.jpg"}}
+   */
+  void removePlace(resp_https_t response, req_https_t request) {
+    if (!validateContentType(response, request, "application/json") || !authenticate(response, request)) {
+      return;
+    }
+
+    print_req(request);
+
+    auto body = json_body(response, request);
+    if (!body) {
+      return;
+    }
+    if (const auto wrong = places::remove(places::folder(), body->value("id", "")); !wrong.empty()) {
+      bad_request(response, request, wrong);
+      return;
+    }
+    send_response(response, places_overview());
+  }
+
   /**
    * @brief Everything about VR on this PC (fork): the settings, how each game's hands are held,
    *        where the session is, and what the companion app found on the PC.
@@ -2305,6 +2464,12 @@ namespace confighttp {
     server.resource["^/welcome/?$"]["GET"] = getWelcomePage;
     server.resource["^/login/?$"]["GET"] = getLoginPage;
     server.resource["^/troubleshooting/?$"]["GET"] = getTroubleshootingPage;
+    server.resource["^/places/?$"]["GET"] = getPlacesPage;
+    server.resource["^/api/places$"]["GET"] = getPlaces;
+    server.resource["^/api/places/file$"]["GET"] = getPlaceFile;
+    server.resource["^/api/places/add$"]["POST"] = addPlace;
+    server.resource["^/api/places/rename$"]["POST"] = renamePlace;
+    server.resource["^/api/places/remove$"]["POST"] = removePlace;
     server.resource["^/vr/?$"]["GET"] = getVrPage;
     server.resource["^/api/vr$"]["GET"] = getVr;
     server.resource["^/api/vr/sync$"]["POST"] = syncVr;

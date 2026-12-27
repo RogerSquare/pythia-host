@@ -176,3 +176,112 @@ TEST(Places, OnlyPicturesHaveAType) {
   EXPECT_FALSE(places::is_picture("a.mp4"));
   EXPECT_FALSE(places::is_picture("a.json"));
 }
+
+// ---- Changing the folder, for the PC's owner (the web console's Places page) ----
+
+TEST(Places, ANameIsAFileNameWithoutADot) {
+  EXPECT_TRUE(places::is_name("Crypt room"));
+  EXPECT_TRUE(places::is_name("Sal\xc3\xb3n dorado"));
+  EXPECT_TRUE(places::is_name(std::string(80, 'a')));
+  // A dot would make it read as another place's part.
+  EXPECT_FALSE(places::is_name("Crypt.room"));
+  EXPECT_FALSE(places::is_name("a/b"));
+  EXPECT_FALSE(places::is_name("a\\b"));
+  EXPECT_FALSE(places::is_name("a:b"));
+  EXPECT_FALSE(places::is_name("a*b"));
+  EXPECT_FALSE(places::is_name(""));
+  EXPECT_FALSE(places::is_name(" a"));
+  EXPECT_FALSE(places::is_name("a "));
+  EXPECT_FALSE(places::is_name("a\nb"));
+  EXPECT_FALSE(places::is_name(std::string(81, 'a')));
+}
+
+TEST(Places, AddingNeverWritesOverWhatIsThere) {
+  folder_t folder;
+  EXPECT_EQ(places::add(folder.dir, "Beach", "JPG", "picture", "picture-bytes"), "");
+  EXPECT_TRUE(fs::exists(folder.dir / "Beach.jpg"));
+  EXPECT_FALSE(fs::exists(folder.dir / "Beach.jpg.part"));
+  EXPECT_EQ(ids(places::list(folder.dir)), (std::vector<std::string> {"Beach.jpg"}));
+
+  // The same name again, in other letters and another kind of picture: refused, the first as it was.
+  EXPECT_NE(places::add(folder.dir, "beach", "png", "picture", "other"), "");
+  EXPECT_FALSE(fs::exists(folder.dir / "beach.png"));
+  EXPECT_EQ(fs::file_size(folder.dir / "Beach.jpg"), 13u);
+
+  EXPECT_NE(places::add(folder.dir, "a.b", "jpg", "picture", "x"), "");
+  EXPECT_NE(places::add(folder.dir, "..\\x", "jpg", "picture", "x"), "");
+  EXPECT_NE(places::add(folder.dir, "Film", "mp4", "picture", "x"), "");
+  EXPECT_NE(places::add(folder.dir, "Program", "exe", "picture", "x"), "");
+  EXPECT_NE(places::add(folder.dir, "Nothing", "jpg", "picture", ""), "");
+
+  // A small picture only for a place that is there; no other part comes this way.
+  EXPECT_NE(places::add(folder.dir, "Nowhere", "jpg", "card", "c"), "");
+  EXPECT_EQ(places::add(folder.dir, "Beach", "jpg", "card", "card"), "");
+  EXPECT_TRUE(places::list(folder.dir)["places"][0]["card"].get<bool>());
+  EXPECT_NE(places::add(folder.dir, "Beach", "bin", "scan", "x"), "");
+}
+
+TEST(Places, RenamingTakesEveryPartAlong) {
+  folder_t folder;
+  folder.put("Beach.jpg");
+  folder.put("Beach.card.jpg");
+  folder.put("Beach.depth.png");
+  folder.put("Beach.scan.bin");
+  folder.put("Beach.scan-picture-2.jpg");
+  folder.put("Beach.motion.mp4");
+  folder.put("Beachfront.jpg", "another place whose name begins the same");
+
+  EXPECT_EQ(places::rename(folder.dir, "Beach.jpg", "Shore"), "");
+  for (const auto *name : {"Shore.jpg", "Shore.card.jpg", "Shore.depth.png", "Shore.scan.bin", "Shore.scan-picture-2.jpg", "Shore.motion.mp4", "Beachfront.jpg"}) {
+    EXPECT_TRUE(fs::exists(folder.dir / name)) << name;
+  }
+  EXPECT_FALSE(fs::exists(folder.dir / "Beach.jpg"));
+  EXPECT_FALSE(fs::exists(folder.dir / "Beach.scan.bin"));
+  EXPECT_EQ(ids(places::list(folder.dir)), (std::vector<std::string> {"Beachfront.jpg", "Shore.jpg"}));
+  EXPECT_EQ(places::list(folder.dir)["places"][1]["parts"].size(), 5u);
+
+  EXPECT_NE(places::rename(folder.dir, "Shore.jpg", "beachfront"), "");
+  EXPECT_NE(places::rename(folder.dir, "Shore.jpg", "x/y"), "");
+  EXPECT_NE(places::rename(folder.dir, "Shore.jpg", "x.y"), "");
+  EXPECT_NE(places::rename(folder.dir, "Gone.jpg", "Here"), "");
+  EXPECT_TRUE(fs::exists(folder.dir / "Shore.jpg"));
+
+  // Only the size of its letters, and to its own name.
+  EXPECT_EQ(places::rename(folder.dir, "Shore.jpg", "SHORE"), "");
+  EXPECT_EQ(ids(places::list(folder.dir)), (std::vector<std::string> {"Beachfront.jpg", "SHORE.jpg"}));
+  EXPECT_EQ(places::rename(folder.dir, "SHORE.jpg", "SHORE"), "");
+
+  // A file in the way stops it, and nothing has moved.
+  folder.put("Free.card.jpg", "left behind by something");
+  EXPECT_NE(places::rename(folder.dir, "SHORE.jpg", "Free"), "");
+  EXPECT_TRUE(fs::exists(folder.dir / "SHORE.jpg"));
+  EXPECT_TRUE(fs::exists(folder.dir / "SHORE.scan.bin"));
+  EXPECT_FALSE(fs::exists(folder.dir / "Free.jpg"));
+}
+
+TEST(Places, RemovingMovesAndDeletesNothing) {
+  folder_t folder;
+  folder.put("Shore.jpg", "the first one");
+  folder.put("Shore.card.jpg");
+  folder.put("Shore.scan.bin");
+  folder.put("Other.jpg");
+
+  EXPECT_EQ(places::remove(folder.dir, "Shore.jpg"), "");
+  EXPECT_EQ(ids(places::list(folder.dir)), (std::vector<std::string> {"Other.jpg"}));
+  EXPECT_TRUE(fs::exists(folder.dir / "Removed" / "Shore.jpg"));
+  EXPECT_TRUE(fs::exists(folder.dir / "Removed" / "Shore.card.jpg"));
+  EXPECT_TRUE(fs::exists(folder.dir / "Removed" / "Shore.scan.bin"));
+  EXPECT_EQ(places::removed_count(folder.dir), 1);
+  EXPECT_NE(places::remove(folder.dir, "Shore.jpg"), "");
+
+  // A second place of that name keeps the first one's files.
+  folder.put("Shore.jpg", "a second of that name");
+  EXPECT_EQ(places::remove(folder.dir, "Shore.jpg"), "");
+  EXPECT_TRUE(fs::exists(folder.dir / "Removed" / "Shore (2).jpg"));
+  EXPECT_EQ(fs::file_size(folder.dir / "Removed" / "Shore.jpg"), 13u);
+  EXPECT_EQ(places::removed_count(folder.dir), 2);
+
+  // What is in "Removed" is not offered, and cannot be asked for.
+  EXPECT_EQ(places::file(folder.dir, "Removed/Shore.jpg", "picture"), std::nullopt);
+  EXPECT_EQ(places::file(folder.dir, "Shore.jpg", "picture"), std::nullopt);
+}

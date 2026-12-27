@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <fstream>
 #include <map>
 #include <set>
 #include <system_error>
@@ -259,6 +260,202 @@ namespace places {
 
   bool is_picture(const fs::path &file) {
     return content_type(file).starts_with("image/");
+  }
+
+  bool is_name(const std::string &name) {
+    if (name.empty() || name.size() > 80 || name.front() == ' ' || name.back() == ' ') {
+      return false;
+    }
+    return std::none_of(name.begin(), name.end(), [](unsigned char letter) {
+      return letter < 0x20 || letter == 0x7f || std::string_view {"\\/:*?\"<>|."}.find(static_cast<char>(letter)) != std::string_view::npos;
+    });
+  }
+
+  namespace {
+    const char *const REMOVED = "Removed";
+
+    /// The place of that id, among what the folder offers.
+    std::optional<place_t> find(const fs::path &dir, const std::string &id) {
+      for (auto &place : read(dir)) {
+        if (place.id == id) {
+          return place;
+        }
+      }
+      return std::nullopt;
+    }
+
+    /// Whether the folder has a place of that name already, large and small letters alike.
+    bool taken(const fs::path &dir, const std::string &name, const std::string &but_not = {}) {
+      const auto wanted = lower(name);
+      const auto places = read(dir);
+      return std::any_of(places.begin(), places.end(), [&](const place_t &place) {
+        return place.id != but_not && lower(place.name) == wanted;
+      });
+    }
+
+    /// A place's files: its picture, and each of its parts.
+    std::vector<fs::path> files_of(const place_t &place) {
+      std::vector<fs::path> files {place.picture};
+      for (const auto &[name, file] : part_files(place.picture)) {
+        files.push_back(file);
+      }
+      return files;
+    }
+
+    /// Moves files, each to its new place; if one will not go, the ones that went come back.
+    bool move_all(const std::vector<std::pair<fs::path, fs::path>> &moves) {
+      std::error_code ec;
+      for (std::size_t done = 0; done < moves.size(); done++) {
+        fs::rename(moves[done].first, moves[done].second, ec);
+        if (ec) {
+          for (std::size_t back = done; back-- > 0;) {
+            std::error_code ignored;
+            fs::rename(moves[back].second, moves[back].first, ignored);
+          }
+          return false;
+        }
+      }
+      return true;
+    }
+  }  // namespace
+
+  std::string add(const fs::path &dir, const std::string &name, const std::string &ending, const std::string &part, std::string_view bytes) {
+    if (!is_name(name)) {
+      return "That name cannot be used. Leave out dots and the characters \\ / : * ? \" < > |.";
+    }
+    if (bytes.empty()) {
+      return "The picture is empty.";
+    }
+    if (bytes.size() > MAX_BYTES) {
+      return "The picture is too large (512 MB at most).";
+    }
+    make_folder(dir);
+    fs::path target;
+    try {
+      if (part == "card") {
+        const auto wanted = lower(name);
+        const auto places = read(dir);
+        const auto place = std::find_if(places.begin(), places.end(), [&](const place_t &each) {
+          return lower(each.name) == wanted;
+        });
+        if (place == places.end()) {
+          return "There is no place of that name to give a small picture to.";
+        }
+        target = card_of(place->picture);
+      } else if (part == "picture") {
+        const auto end = lower(ending);
+        if (end != "jpg" && end != "jpeg" && end != "png" && end != "heic" && end != "heif") {
+          return "A place is a JPEG, PNG or HEIC picture.";
+        }
+        if (taken(dir, name)) {
+          return "There is a place of that name already.";
+        }
+        target = dir / from_utf8(name + "." + end);
+        std::error_code ec;
+        if (fs::exists(target, ec)) {
+          return "There is a file of that name already.";
+        }
+      } else {
+        return "Only a place's picture or its small picture can be added.";
+      }
+      // Written beside it under another name first, so that a device never fetches half a picture.
+      auto partial = target;
+      partial += ".part";
+      {
+        std::ofstream out {partial, std::ios::binary | std::ios::trunc};
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        if (!out) {
+          std::error_code ignored;
+          fs::remove(partial, ignored);
+          return "The picture could not be written into the places folder.";
+        }
+      }
+      std::error_code ec;
+      fs::rename(partial, target, ec);
+      if (ec) {
+        std::error_code ignored;
+        fs::remove(partial, ignored);
+        return "The picture could not be put into the places folder.";
+      }
+    } catch (const std::exception &) {
+      return "The picture could not be written into the places folder.";
+    }
+    return {};
+  }
+
+  std::string rename(const fs::path &dir, const std::string &id, const std::string &name) {
+    if (!is_name(name)) {
+      return "That name cannot be used. Leave out dots and the characters \\ / : * ? \" < > |.";
+    }
+    try {
+      const auto place = find(dir, id);
+      if (!place) {
+        return "That place is not there any more.";
+      }
+      if (place->name == name) {
+        return {};
+      }
+      if (taken(dir, name, id)) {
+        return "There is a place of that name already.";
+      }
+      // "Crypt room.scan.bin" becomes "<name>.scan.bin": what follows the old name is kept.
+      const auto old_stem = utf8(place->picture.stem());
+      std::vector<std::pair<fs::path, fs::path>> moves;
+      for (const auto &file : files_of(*place)) {
+        const auto whole = utf8(file.filename());
+        const auto to = dir / from_utf8(name + whole.substr(old_stem.size()));
+        std::error_code ec;
+        // (The same file under another spelling of its name is not in the way of itself.)
+        if (fs::exists(to, ec) && !fs::equivalent(to, file, ec)) {
+          return "A file named " + utf8(to.filename()) + " is in the way.";
+        }
+        moves.emplace_back(file, to);
+      }
+      return move_all(moves) ? std::string {} : "The place's files could not be renamed. Is one of them open?";
+    } catch (const std::exception &) {
+      return "The place's files could not be renamed.";
+    }
+  }
+
+  std::string remove(const fs::path &dir, const std::string &id) {
+    try {
+      const auto place = find(dir, id);
+      if (!place) {
+        return "That place is not there any more.";
+      }
+      const auto removed = dir / REMOVED;
+      std::error_code ec;
+      fs::create_directories(removed, ec);
+      if (ec) {
+        return "The folder for removed places could not be made.";
+      }
+      // A place of that name removed before keeps its files: this one goes in under "name (2)".
+      const auto old_stem = utf8(place->picture.stem());
+      const auto files = files_of(*place);
+      for (int number = 1; number < 100; number++) {
+        const auto stem = number == 1 ? old_stem : old_stem + " (" + std::to_string(number) + ")";
+        std::vector<std::pair<fs::path, fs::path>> moves;
+        bool free = true;
+        for (const auto &file : files) {
+          const auto to = removed / from_utf8(stem + utf8(file.filename()).substr(old_stem.size()));
+          if (fs::exists(to, ec)) {
+            free = false;
+            break;
+          }
+          moves.emplace_back(file, to);
+        }
+        if (free) {
+          return move_all(moves) ? std::string {} : "The place's files could not be moved. Is one of them open?";
+        }
+      }
+      return "The folder for removed places is full of places of that name.";
+    } catch (const std::exception &) {
+      return "The place's files could not be moved.";
+    }
+  }
+
+  int removed_count(const fs::path &dir) {
+    return static_cast<int>(read(dir / REMOVED).size());
   }
 
   std::string content_type(const fs::path &file) {
