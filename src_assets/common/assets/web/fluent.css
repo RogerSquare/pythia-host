@@ -170,12 +170,7 @@ body > .container-fluid {
   width: 36px;
   height: 36px;
   flex: none;
-  border-radius: 8px;
-  background: var(--fl-accent-fill);
-  color: var(--fl-on-accent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
 }
 
 .fl-brand-title { font-size: 14px; font-weight: 600; }
