@@ -565,6 +565,10 @@ public partial class App : Application
             {
                 _vrKitWhole = whole;
                 _librarySent = null;    // devices are told whether VR games can be started
+                // Told now, not at the next look at the library (up to five minutes off): until
+                // then a headset shows no SteamVR button and counts the PC as not ready for VR,
+                // which after every start of this program is a wait for nothing.
+                _ = PublishLibraryAsync();
                 Log.Info(whole ? $"VR: the parts are in {_vrKitFolder}; VR games can be started from a headset"
                     : "VR: parts missing (" + string.Join(", ", missing) + ")" + (_vrKitFolder.Length > 0 ? $" in {_vrKitFolder}" : "; no folder is set"));
             }
