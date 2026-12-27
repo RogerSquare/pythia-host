@@ -103,4 +103,25 @@ namespace places {
 
   /// How many places stand in "Removed".
   int removed_count(const std::filesystem::path &dir);
+
+  // ---- the SteamVR Home catalog ------------------------------------------------------------
+  //
+  // Steam's Workshop has thousands of environments made for SteamVR Home, each a place in
+  // waiting. Steam lists them only to someone with a key of their own, and the key stays with
+  // the companion app (the tray), which runs as the PC's owner: it fetches the list and hands
+  // it over here as it is, and the web console browses it. Kept in memory only; the companion
+  // app hands it over again when asked.
+
+  /**
+   * @brief Takes the catalog from the companion app.
+   * @param json An object with an "items" array, as text.
+   * @return False, and nothing kept, when it is not that.
+   */
+  bool set_catalog(const std::string &json);
+  /// The catalog as it was handed over, or nothing before it has been.
+  std::string catalog();
+  /// The console asks for the catalog (there is none yet), or for a fresh one from Steam.
+  void want_catalog(bool fresh);
+  /// What the companion app is to do: 0 nothing, 1 hand over what it has, 2 ask Steam again first.
+  int catalog_wanted();
 }  // namespace places

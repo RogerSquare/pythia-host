@@ -19,7 +19,8 @@ public sealed record StreamInfo(string Uuid, string Name, int Width, int Height,
 public sealed record AppInfo(string Name, string ClientName, bool VirtualDisplay, bool Paused, string Display, bool MuteDesk, int TouchScale, string? DisplayName, bool ClientManagesPolicy = false, string? GameState = null);
 
 /// <param name="InstallRequests">Installs that streaming devices have asked for and nobody has taken yet. 0 on an Apollo without the feature.</param>
-public sealed record ApolloStatus(bool Reachable, StreamInfo? Stream, AppInfo? App, string GlobalDisplay, bool GlobalMuteDesk, int GlobalTouchScale, int InstallRequests = 0)
+/// <param name="CatalogWanted">The web console waits for the SteamVR Home catalog: 1 for what there is, 2 for a fresh one from Steam.</param>
+public sealed record ApolloStatus(bool Reachable, StreamInfo? Stream, AppInfo? App, string GlobalDisplay, bool GlobalMuteDesk, int GlobalTouchScale, int InstallRequests = 0, int CatalogWanted = 0)
 {
     public static readonly ApolloStatus Offline = new(false, null, null, "stock", false, 0);
     /// <summary>Something is running, so toggles change it live (also while paused between clients).</summary>
@@ -129,7 +130,8 @@ public sealed class ApolloApi : IDisposable
 
             var g = root.GetProperty("global");
             var installs = root.TryGetProperty("install_requests", out var ir) && ir.ValueKind == JsonValueKind.Number ? ir.GetInt32() : 0;
-            return new ApolloStatus(true, stream, app, g.GetProperty("display").GetString() ?? "stock", g.GetProperty("mute_wavelink").GetBoolean(), TouchScaleOf(g), installs);
+            var catalog = root.TryGetProperty("catalog_wanted", out var cw) && cw.ValueKind == JsonValueKind.Number ? cw.GetInt32() : 0;
+            return new ApolloStatus(true, stream, app, g.GetProperty("display").GetString() ?? "stock", g.GetProperty("mute_wavelink").GetBoolean(), TouchScaleOf(g), installs, catalog);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or System.Collections.Generic.KeyNotFoundException)
         {
@@ -338,6 +340,21 @@ public sealed class ApolloApi : IDisposable
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
         {
             return null;
+        }
+    }
+
+    /// <summary>Hands the host the SteamVR Home catalog (<see cref="SteamWorkshop.ForHost"/>), for its web console.</summary>
+    public async Task<bool> SetHomeCatalogAsync(string json)
+    {
+        try
+        {
+            using var doc = await SendAsync(HttpMethod.Post, "api/places/catalog", json);
+            return doc?.RootElement.TryGetProperty("status", out var s) == true && s.ValueKind == JsonValueKind.True;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
+        {
+            Log.Warn($"SteamVR Home catalog: the host did not take it ({ex.GetType().Name})");
+            return false;
         }
     }
 

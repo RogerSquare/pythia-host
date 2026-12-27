@@ -7,6 +7,7 @@
 
 // standard includes
 #include <algorithm>
+#include <mutex>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -484,5 +485,41 @@ namespace places {
       return "application/octet-stream";
     }
     return {};
+  }
+
+  namespace {
+    std::mutex catalog_mutex;
+    std::string catalog_text;
+    int catalog_asked = 0;
+  }  // namespace
+
+  bool set_catalog(const std::string &json) {
+    try {
+      const auto tree = nlohmann::json::parse(json);
+      if (!tree.is_object() || !tree.contains("items") || !tree["items"].is_array()) {
+        return false;
+      }
+    } catch (const nlohmann::json::exception &) {
+      return false;
+    }
+    std::lock_guard lock {catalog_mutex};
+    catalog_text = json;
+    catalog_asked = 0;
+    return true;
+  }
+
+  std::string catalog() {
+    std::lock_guard lock {catalog_mutex};
+    return catalog_text;
+  }
+
+  void want_catalog(bool fresh) {
+    std::lock_guard lock {catalog_mutex};
+    catalog_asked = std::max(catalog_asked, fresh ? 2 : 1);
+  }
+
+  int catalog_wanted() {
+    std::lock_guard lock {catalog_mutex};
+    return catalog_asked;
   }
 }  // namespace places

@@ -1292,6 +1292,8 @@ namespace confighttp {
       {"global", host_settings_to_json(config::host)},
       // fork: installs that paired clients have asked for and no companion app has taken yet
       {"install_requests", nvhttp::install_request_count()},
+      // fork: the web console is waiting for the SteamVR Home catalog (1), or for a fresh one (2)
+      {"catalog_wanted", places::catalog_wanted()},
     };
     // fork: whether the desk audio setting does anything on this PC, once the companion app has
     // said. The web UI leaves its desk audio controls out when it does not.
@@ -1457,6 +1459,24 @@ namespace confighttp {
     response->write(content, headers);
   }
 
+  /**
+   * @brief The page of SteamVR Home environments (the catalog from Steam's Workshop) of the web UI.
+   */
+  void getEnvironmentsPage(resp_https_t response, req_https_t request) {
+    if (!authenticate(response, request, true)) {
+      return;
+    }
+
+    print_req(request);
+
+    std::string content = file_handler::read_file(WEB_DIR "environments.html");
+    SimpleWeb::CaseInsensitiveMultimap headers;
+    headers.emplace("Content-Type", "text/html; charset=utf-8");
+    headers.emplace("X-Frame-Options", "DENY");
+    headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
+    response->write(content, headers);
+  }
+
   /// What the folder offers, as a device is told it, and how many places stand in "Removed".
   static nlohmann::json places_overview() {
     const auto dir = places::folder();
@@ -1590,6 +1610,70 @@ namespace confighttp {
       return;
     }
     send_response(response, places_overview());
+  }
+
+  /**
+   * @brief The SteamVR Home environments on Steam's Workshop (fork), as the companion app last
+   *        fetched them: `{"items":[{"id","title","about","picture","bytes","subs",...}],
+   *        "here":[ids on this PC],"fetched":<seconds since 1970>,...}`. Before it has handed
+   *        one over: `{"waiting":true,"items":[]}`, and the companion app is asked for it.
+   *
+   * @api_examples{/api/places/catalog| GET| null}
+   */
+  void getPlacesCatalog(resp_https_t response, req_https_t request) {
+    if (!authenticate(response, request)) {
+      return;
+    }
+
+    print_req(request);
+
+    const auto kept = places::catalog();
+    if (kept.empty()) {
+      places::want_catalog(false);
+      send_response(response, nlohmann::json {{"status", true}, {"waiting", true}, {"items", nlohmann::json::array()}});
+      return;
+    }
+    auto tree = nlohmann::json::parse(kept);
+    tree["status"] = true;
+    tree["waiting"] = places::catalog_wanted() != 0;
+    send_response(response, tree);
+  }
+
+  /**
+   * @brief The companion app hands the catalog over (fork).
+   *
+   * @api_examples{/api/places/catalog| POST| {"items":[]}}
+   */
+  void setPlacesCatalog(resp_https_t response, req_https_t request) {
+    if (!validateContentType(response, request, "application/json") || !authenticate(response, request)) {
+      return;
+    }
+
+    print_req(request);
+
+    std::stringstream ss;
+    ss << request->content.rdbuf();
+    if (!places::set_catalog(ss.str())) {
+      bad_request(response, request, "Expected an object with an \"items\" array");
+      return;
+    }
+    send_response(response, nlohmann::json {{"status", true}});
+  }
+
+  /**
+   * @brief Asks the companion app to fetch the catalog from Steam again (fork).
+   *
+   * @api_examples{/api/places/catalog/refresh| POST| {}}
+   */
+  void refreshPlacesCatalog(resp_https_t response, req_https_t request) {
+    if (!validateContentType(response, request, "application/json") || !authenticate(response, request)) {
+      return;
+    }
+
+    print_req(request);
+
+    places::want_catalog(true);
+    send_response(response, nlohmann::json {{"status", true}});
   }
 
   /**
@@ -2466,11 +2550,15 @@ namespace confighttp {
     server.resource["^/login/?$"]["GET"] = getLoginPage;
     server.resource["^/troubleshooting/?$"]["GET"] = getTroubleshootingPage;
     server.resource["^/places/?$"]["GET"] = getPlacesPage;
+    server.resource["^/environments/?$"]["GET"] = getEnvironmentsPage;
     server.resource["^/api/places$"]["GET"] = getPlaces;
     server.resource["^/api/places/file$"]["GET"] = getPlaceFile;
     server.resource["^/api/places/add$"]["POST"] = addPlace;
     server.resource["^/api/places/rename$"]["POST"] = renamePlace;
     server.resource["^/api/places/remove$"]["POST"] = removePlace;
+    server.resource["^/api/places/catalog$"]["GET"] = getPlacesCatalog;
+    server.resource["^/api/places/catalog$"]["POST"] = setPlacesCatalog;
+    server.resource["^/api/places/catalog/refresh$"]["POST"] = refreshPlacesCatalog;
     server.resource["^/vr/?$"]["GET"] = getVrPage;
     server.resource["^/api/vr$"]["GET"] = getVr;
     server.resource["^/api/vr/sync$"]["POST"] = syncVr;

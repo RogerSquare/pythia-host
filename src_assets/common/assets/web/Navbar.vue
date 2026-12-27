@@ -77,7 +77,7 @@ export default {
         { href: './pin', label: t('fork.nav_devices'), icon: ICONS.devices, active: this.page === 'pin' },
         { href: './apps', label: t('fork.nav_apps'), icon: ICONS.apps, active: this.page === 'apps' },
         { href: './vr', label: t('fork.nav_vr'), icon: ICONS.vr, active: this.page === 'vr' },
-        { href: './places', label: t('fork.nav_places'), icon: ICONS.places, active: this.page === 'places' },
+        { href: './places', label: t('fork.nav_places'), icon: ICONS.places, active: this.page === 'places' || this.page === 'environments' },
         { href: './config', label: t('fork.nav_settings'), icon: ICONS.settings, active: this.inSettings, sub },
         { href: './troubleshooting', label: t('navbar.troubleshoot'), icon: ICONS.troubleshoot, active: this.page === 'troubleshooting' },
       ]

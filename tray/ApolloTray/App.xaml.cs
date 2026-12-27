@@ -106,6 +106,14 @@ public partial class App : Application
             RunThenExit(() => { Environment.ExitCode = SteamInstallSelfTest.Run(installTest); return Task.CompletedTask; }, installTest + ".error.txt");
             return;
         }
+        // --workshop-selftest <file> checks the reading of Steam's Workshop answers against made-up
+        // input, says which Workshop items of SteamVR's are on this PC, and, with a key stored,
+        // asks Steam for the first hundred environments. It writes that one file and exits.
+        if (ArgAfter(e.Args, "--workshop-selftest") is string workshopTest)
+        {
+            RunThenExit(async () => { Environment.ExitCode = await SteamWorkshopSelfTest.RunAsync(workshopTest); }, workshopTest + ".error.txt");
+            return;
+        }
         if (ArgAfter(e.Args, "--check-pc") is string checkFile)
         {
             RunThenExit(() => WriteCheckAsync(checkFile), checkFile + ".error.txt");
@@ -276,6 +284,42 @@ public partial class App : Application
             page);
     }
 
+    bool _catalogBusy;
+    DateTime _catalogAskedSteam = DateTime.MinValue;
+
+    /// <summary>
+    /// The web console's Places page waits for the SteamVR Home catalog. Hands over the kept list
+    /// while it is fresh, or asks Steam (not more than once in five minutes, however often a fresh
+    /// one is asked for).
+    /// </summary>
+    async Task HomeCatalogWantedAsync(bool fresh)
+    {
+        if (_catalogBusy) return;
+        _catalogBusy = true;
+        try
+        {
+            if (SteamLibrary.SteamPath() is not string steam)
+            {
+                await _api.SetHomeCatalogAsync("{\"items\":[],\"here\":[],\"trending\":[],\"total\":0,\"fetched\":0,\"key\":false,\"error\":\"Steam is not installed on this PC\"}");
+                return;
+            }
+            if (fresh && DateTime.UtcNow - _catalogAskedSteam < TimeSpan.FromMinutes(5)) fresh = false;
+            if (fresh) _catalogAskedSteam = DateTime.UtcNow;
+            var json = await SteamWorkshop.ForHostAsync(steam, fresh);
+            var taken = await _api.SetHomeCatalogAsync(json);
+            Log.Info($"SteamVR Home catalog: handed to the host ({json.Length / 1024} KB{(fresh ? ", asked of Steam afresh" : "")}){(taken ? "" : ", which did not take it")}");
+        }
+        catch (Exception ex)
+        {
+            // (never the exception's own text: a request to Steam carries the key in its address)
+            Log.Warn($"SteamVR Home catalog: could not be made ({ex.GetType().Name})");
+        }
+        finally
+        {
+            _catalogBusy = false;
+        }
+    }
+
     async Task PollAsync()
     {
         if (_polling) return;
@@ -291,6 +335,7 @@ public partial class App : Application
                 if (next.Reachable) _nextCatalogSync = DateTime.MinValue;
             }
             if (next.Reachable && next.InstallRequests > 0) _ = InstallRequestedAsync();
+            if (next.Reachable && next.CatalogWanted > 0) _ = HomeCatalogWantedAsync(next.CatalogWanted > 1);
             if (next.Reachable) LookAtInstalls();
             if ((next.Stream?.Name) != (_status.Stream?.Name))
             {

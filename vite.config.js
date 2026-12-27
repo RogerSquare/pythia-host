@@ -74,6 +74,7 @@ export default defineConfig({
                 troubleshooting: resolve(assetsSrcPath, 'troubleshooting.html'),
                 vr: resolve(assetsSrcPath, 'vr.html'),
                 places: resolve(assetsSrcPath, 'places.html'),
+                environments: resolve(assetsSrcPath, 'environments.html'),
                 welcome: resolve(assetsSrcPath, 'welcome.html'),
                 login: resolve(assetsSrcPath, 'login.html')
             },

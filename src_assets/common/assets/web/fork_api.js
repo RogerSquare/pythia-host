@@ -53,6 +53,13 @@ async function said(path, body) {
 
 /** Places: what this PC offers paired devices, its folder, and how many stand in "Removed". */
 export const getPlaces = () => said('./api/places')
+/**
+ * The SteamVR Home environments on Steam's Workshop, as the PC's companion app last fetched
+ * them, with which are on this PC. `waiting` while the companion app has yet to hand it over.
+ */
+export const getPlacesCatalog = () => said('./api/places/catalog')
+/** Asks the companion app to fetch the catalog from Steam again. */
+export const refreshPlacesCatalog = () => said('./api/places/catalog/refresh', {})
 export const renamePlace = (id, name) => said('./api/places/rename', { id, name })
 /** Moves the place's files to "Removed" in the places folder. Nothing is deleted. */
 export const removePlace = (id) => said('./api/places/remove', { id })

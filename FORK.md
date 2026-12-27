@@ -706,3 +706,33 @@ build-tests\tests\test_sunshine.exe --gtest_filter=HostPolicy*
   (`Quit asked for by [device]`; `Ending the running app, asked for over the local API from
   [address] by [program]`). The tray names itself (`PythiaHostTray/<version>`) in its requests.
   Before, an app ended seconds after its launch left no trace of who had asked.
+
+### The SteamVR Home catalog (web console, Places, "SteamVR Home")
+
+Steam's Workshop has over a thousand environments people have made for SteamVR Home (1,243
+when this was written), each a place in waiting for a headset (`tools/environments/home_room.py`
+in the headset app's repo turns one into a place). The page at `/environments` browses them:
+search, seven orders, the kinds people have given them, which are on this PC already, and for
+each its picture, words, size, how many have it and what it is built on.
+
+- Steam lists the Workshop only to someone with a key. It is the key the library already
+  uses, under the same rules (`SteamOwned`): the tray sends it to api.steampowered.com and
+  nowhere else, never logs it, never hands it to the host. `tray/ApolloTray/SteamWorkshop.cs`
+  asks `IPublishedFileService/QueryFiles` for app 250820 with the tag `Destination`, the most
+  subscribed first, a hundred at a time by cursor, then the hundred on the rise; the names
+  of asset packs come from `ISteamRemoteStorage/GetPublishedFileDetails`, which needs no key.
+- The list is kept in the tray's folder (`steamvr-home-catalog.json`) for a day. The host
+  keeps what the tray hands it in memory (`places::set_catalog`). `GET /api/session` carries
+  `catalog_wanted` (1: hand over what there is; 2: ask Steam first), which the tray's
+  two-second poll reads; it asks Steam at most once in five minutes.
+- `GET /api/places/catalog` (the list, `here`, `trending`, `packs`, `fetched`, `total`, or
+  `waiting` before the tray has answered), `POST /api/places/catalog` (the tray's hand-over),
+  `POST /api/places/catalog/refresh`.
+- "On this PC" is the folders Steam has under `steamapps\workshop\content\250820`. Getting an
+  environment is the owner's own Subscribe in Steam: the page's button opens the item's page
+  in Steam (`steam://url/CommunityFilePage/<id>`). Nothing subscribes for them.
+- `PythiaHostTray.exe --workshop-selftest <file>` checks the reading against made-up answers
+  and, with a key stored, asks Steam for the first hundred.
+
+Not built yet: making a place of an environment from the page (it is done by hand with
+`home_room.py` so far).

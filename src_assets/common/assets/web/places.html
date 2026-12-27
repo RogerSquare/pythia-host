@@ -6,6 +6,9 @@
   <style>
     .pl-page { display: flex; flex-direction: column; gap: 28px; }
     .pl-head { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+    .pl-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--fl-stroke); }
+    .pl-tabs a { padding: 8px 14px; font-size: 14px; text-decoration: none; color: var(--fl-text-2); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+    .pl-tabs a.on { color: var(--fl-text); border-bottom-color: var(--fl-accent); font-weight: 600; }
     .pl-folder { font-family: Consolas, 'Cascadia Mono', monospace; font-size: 12px; user-select: all; overflow-wrap: anywhere; }
     /* Adding: one target for a dropped picture, which is also a button */
     .pl-drop { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding: 20px; border: 1px dashed var(--fl-stroke-strong, var(--fl-stroke)); border-radius: var(--fl-radius-card); background: var(--fl-card); }
@@ -39,6 +42,11 @@
         <p class="fl-muted m-0 mt-2">{{ $t('fork.places_intro') }}</p>
       </div>
     </div>
+
+    <nav class="pl-tabs" :aria-label="$t('fork.nav_places')">
+      <a href="./places" class="on" aria-current="page">{{ $t('fork.env_tab_yours') }}</a>
+      <a href="./environments">{{ $t('fork.env_tab_home') }}</a>
+    </nav>
 
     <div class="alert alert-danger m-0" v-if="error">{{ error }}</div>
 

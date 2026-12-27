@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="auto">
+
+<head>
+  <%- header %>
+  <style>
+    .ev-page { display: flex; flex-direction: column; gap: 22px; }
+    .ev-head { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+    .ev-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--fl-stroke); }
+    .ev-tabs a { padding: 8px 14px; font-size: 14px; text-decoration: none; color: var(--fl-text-2); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+    .ev-tabs a.on { color: var(--fl-text); border-bottom-color: var(--fl-accent); font-weight: 600; }
+    .ev-tools { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .ev-tools .form-control { flex: 1 1 260px; max-width: 420px; }
+    .ev-tools .form-select { flex: 0 0 auto; width: auto; }
+    .ev-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+    .ev-chip { font-size: 12.5px; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--fl-stroke); background: var(--fl-card); color: var(--fl-text); cursor: pointer; }
+    .ev-chip[aria-pressed="true"] { background: var(--fl-accent); border-color: var(--fl-accent); color: var(--fl-on-accent, #fff); }
+    .ev-chip .n { opacity: .6; margin-left: 5px; }
+    .ev-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 14px; }
+    .ev-card { background: var(--fl-card); border: 1px solid var(--fl-stroke); border-radius: var(--fl-radius-card); overflow: hidden; display: flex; flex-direction: column; text-align: left; padding: 0; color: inherit; cursor: pointer; transition: border-color .12s, transform .12s; }
+    .ev-card:hover, .ev-card:focus-visible { border-color: var(--fl-accent); transform: translateY(-1px); }
+    .ev-art { aspect-ratio: 4 / 3; background: var(--fl-card-2); position: relative; }
+    .ev-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .ev-here { position: absolute; left: 8px; top: 8px; font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: rgba(0, 0, 0, .66); color: #fff; }
+    .ev-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+    .ev-name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ev-meta { font-size: 12px; color: var(--fl-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ev-status { font-size: 13px; color: var(--fl-text-2); }
+    .ev-empty { padding: 40px 16px; text-align: center; color: var(--fl-text-2); border: 1px dashed var(--fl-stroke); border-radius: var(--fl-radius-card); }
+    dialog.ev-one { border: 1px solid var(--fl-stroke); border-radius: var(--fl-radius-card); background: var(--fl-card); color: var(--fl-text); padding: 0; width: min(880px, calc(100vw - 32px)); max-height: calc(100vh - 48px); }
+    dialog.ev-one::backdrop { background: rgba(0, 0, 0, .5); }
+    .ev-one-art { aspect-ratio: 16 / 9; background: #000; max-height: 46vh; width: 100%; }
+    .ev-one-art img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .ev-one-body { padding: 18px 22px 22px; display: flex; flex-direction: column; gap: 12px; }
+    .ev-one-title { font-size: 20px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+    .ev-about { font-size: 14px; white-space: pre-line; overflow-wrap: anywhere; max-height: 9.5em; overflow: auto; }
+    .ev-facts { display: flex; gap: 6px 18px; flex-wrap: wrap; font-size: 13px; color: var(--fl-text-2); }
+    .ev-needs { font-size: 13px; }
+    .ev-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  </style>
+</head>
+
+<body id="app" v-cloak>
+  <Navbar></Navbar>
+  <div id="content" class="container ev-page">
+    <div class="ev-head">
+      <div style="flex: 1 1 320px; min-width: 0;">
+        <h1 class="m-0">{{ $t('fork.nav_places') }}</h1>
+        <p class="fl-muted m-0 mt-2">{{ $t('fork.env_intro') }}</p>
+      </div>
+      <button type="button" class="btn btn-secondary" :disabled="asking" @click="fresh">{{ asking ? $t('fork.env_asking') : $t('fork.env_refresh') }}</button>
+    </div>
+
+    <nav class="ev-tabs" :aria-label="$t('fork.nav_places')">
+      <a href="./places">{{ $t('fork.env_tab_yours') }}</a>
+      <a href="./environments" class="on" aria-current="page">{{ $t('fork.env_tab_home') }}</a>
+    </nav>
+
+    <div class="alert alert-danger m-0" v-if="error">{{ error }}</div>
+    <div class="alert alert-warning m-0" v-if="loaded && note">{{ note }}</div>
+
+    <div class="ev-empty" v-if="!loaded" role="status">{{ $t('fork.env_waiting') }}</div>
+
+    <template v-if="loaded && items.length">
+      <div class="ev-tools">
+        <label class="visually-hidden" for="ev-find">{{ $t('fork.env_find') }}</label>
+        <input id="ev-find" type="search" class="form-control" v-model.trim="find" :placeholder="$t('fork.env_find')" autocomplete="off" spellcheck="false">
+        <label class="visually-hidden" for="ev-order">{{ $t('fork.env_order') }}</label>
+        <select id="ev-order" class="form-select" v-model="order">
+          <option value="subs">{{ $t('fork.env_order_subs') }}</option>
+          <option value="trend">{{ $t('fork.env_order_trend') }}</option>
+          <option value="new">{{ $t('fork.env_order_new') }}</option>
+          <option value="updated">{{ $t('fork.env_order_updated') }}</option>
+          <option value="small">{{ $t('fork.env_order_small') }}</option>
+          <option value="large">{{ $t('fork.env_order_large') }}</option>
+          <option value="name">{{ $t('fork.env_order_name') }}</option>
+        </select>
+        <button type="button" class="ev-chip" :aria-pressed="onlyHere ? 'true' : 'false'" @click="onlyHere = !onlyHere">{{ $t('fork.env_here') }}<span class="n">{{ hereCount }}</span></button>
+      </div>
+      <div class="ev-chips" role="group" :aria-label="$t('fork.env_kinds')">
+        <button type="button" class="ev-chip" v-for="t in tags" :key="t.name" :aria-pressed="tag === t.name ? 'true' : 'false'" @click="tag = tag === t.name ? '' : t.name">{{ t.name }}<span class="n">{{ t.count }}</span></button>
+      </div>
+      <div class="ev-status" role="status">{{ status }}</div>
+
+      <div class="ev-grid" v-if="shown.length">
+        <button type="button" class="ev-card" v-for="item in shown" :key="item.id" @click="open(item)">
+          <div class="ev-art">
+            <img v-if="item.picture" :src="small(item.picture)" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+            <span class="ev-here" v-if="here.has(item.id)">{{ $t('fork.env_here') }}</span>
+          </div>
+          <div class="ev-body">
+            <div class="ev-name" :title="item.title">{{ item.title }}</div>
+            <div class="ev-meta">{{ size(item.bytes) }} · {{ $t('fork.env_have', { count: many(item.subs) }) }}</div>
+          </div>
+        </button>
+      </div>
+      <div class="ev-empty" v-else>{{ $t('fork.env_none') }}</div>
+      <div class="text-center" v-if="found.length > shown.length">
+        <button type="button" class="btn btn-secondary" ref="more" @click="limit += 48">{{ $t('fork.env_more', { count: found.length - shown.length }) }}</button>
+      </div>
+    </template>
+    <div class="ev-empty" v-if="loaded && !items.length && !note">{{ $t('fork.env_nothing') }}</div>
+
+    <dialog class="ev-one" ref="one" @close="one = null" @click="backdrop">
+      <template v-if="one">
+        <div class="ev-one-art"><img v-if="one.picture" :src="large(one.picture)" alt="" referrerpolicy="no-referrer"></div>
+        <div class="ev-one-body">
+          <h2 class="ev-one-title">{{ one.title }}</h2>
+          <div class="ev-facts">
+            <span>{{ size(one.bytes) }}</span>
+            <span>{{ $t('fork.env_have', { count: one.subs.toLocaleString() }) }}</span>
+            <span v-if="one.updated">{{ $t('fork.env_updated', { when: day(one.updated) }) }}</span>
+            <span v-if="one.tags.length">{{ one.tags.join(' · ') }}</span>
+          </div>
+          <div class="ev-about" v-if="one.about">{{ one.about }}</div>
+          <div class="ev-needs" v-if="one.needs.length">
+            {{ $t('fork.env_needs') }}
+            <span v-for="(n, i) in one.needs" :key="n"><template v-if="i">, </template><a :href="steamPage(n)" target="_blank" rel="noopener noreferrer">{{ nameOf(n) }}</a><template v-if="here.has(n)"> ({{ $t('fork.env_here') }})</template></span>
+          </div>
+          <div class="ev-status" v-if="here.has(one.id)">{{ $t('fork.env_here_desc') }}</div>
+          <div class="ev-status" v-else>{{ $t('fork.env_get_desc') }}</div>
+          <div class="ev-acts">
+            <a class="btn btn-primary" :href="'steam://url/CommunityFilePage/' + one.id" v-if="!here.has(one.id)">{{ $t('fork.env_get') }}</a>
+            <a class="btn btn-secondary" :href="steamPage(one.id)" target="_blank" rel="noopener noreferrer">{{ $t('fork.env_page') }}</a>
+            <button type="button" class="btn btn-secondary ms-auto" @click="$refs.one.close()">{{ $t('_common.dismiss') }}</button>
+          </div>
+        </div>
+      </template>
+    </dialog>
+  </div>
+</body>
+
+<script type="module">
+  import { createApp } from 'vue'
+  import { initApp } from './init'
+  import Navbar from './Navbar.vue'
+  import { getPlacesCatalog, refreshPlacesCatalog } from './fork_api'
+
+  const app = createApp({
+    components: { Navbar },
+    data() {
+      return {
+        loaded: false, error: '', note: '', asking: false, items: [], here: new Set(), trend: new Map(), packs: {}, fetched: 0, total: 0,
+        find: '', order: 'subs', tag: '', onlyHere: false, limit: 48, one: null, watching: null, tries: 0,
+      }
+    },
+    computed: {
+      byId() { return new Map(this.items.map((i) => [i.id, i])) },
+      hereCount() { return this.items.filter((i) => this.here.has(i.id)).length },
+      /** The kinds people have given the environments, the commonest first. */
+      tags() {
+        const count = new Map()
+        for (const item of this.items) for (const t of item.tags) count.set(t, (count.get(t) || 0) + 1)
+        return [...count].map(([name, n]) => ({ name, count: n })).sort((a, b) => b.count - a.count).slice(0, 14)
+      },
+      found() {
+        const words = this.find.toLowerCase().split(/\s+/).filter(Boolean)
+        let list = this.items.filter((item) => {
+          if (this.onlyHere && !this.here.has(item.id)) return false
+          if (this.tag && !item.tags.includes(this.tag)) return false
+          if (!words.length) return true
+          const text = (item.title + ' ' + item.about + ' ' + item.tags.join(' ')).toLowerCase()
+          return words.every((w) => text.includes(w))
+        })
+        const by = {
+          subs: (a, b) => b.subs - a.subs,
+          new: (a, b) => b.created - a.created,
+          updated: (a, b) => b.updated - a.updated,
+          small: (a, b) => a.bytes - b.bytes,
+          large: (a, b) => b.bytes - a.bytes,
+          name: (a, b) => a.title.localeCompare(b.title),
+          // On the rise: in Steam's own order for those it named, the rest after them by how many have each.
+          trend: (a, b) => (this.trend.get(a.id) ?? 1e9) - (this.trend.get(b.id) ?? 1e9) || b.subs - a.subs,
+        }[this.order]
+        return [...list].sort(by)
+      },
+      shown() { return this.found.slice(0, this.limit) },
+      status() {
+        const parts = [this.$t('fork.env_count', { shown: this.found.length.toLocaleString(), all: this.items.length.toLocaleString() })]
+        if (this.total > this.items.length) parts.push(this.$t('fork.env_of_steam', { count: this.total.toLocaleString() }))
+        if (this.fetched) parts.push(this.$t('fork.env_fetched', { when: this.ago(this.fetched) }))
+        return parts.join(' · ')
+      },
+    },
+    watch: {
+      find() { this.limit = 48 }, order() { this.limit = 48 }, tag() { this.limit = 48 }, onlyHere() { this.limit = 48 },
+    },
+    created() { this.load() },
+    methods: {
+      size(bytes) { return bytes >= 1073741824 ? (bytes / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(bytes / 1048576)) + ' MB' },
+      many(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'K' : n.toLocaleString() },
+      day(seconds) { return new Date(seconds * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) },
+      ago(seconds) {
+        const minutes = Math.max(0, Math.round((Date.now() / 1000 - seconds) / 60))
+        if (minutes < 2) return this.$t('fork.env_just_now')
+        if (minutes < 120) return this.$t('fork.env_minutes_ago', { count: minutes })
+        if (minutes < 2880) return this.$t('fork.env_hours_ago', { count: Math.round(minutes / 60) })
+        return this.day(seconds)
+      },
+      // Steam's picture service makes a picture of a given size from the same address.
+      small(url) { return url + (url.includes('?') ? '&' : '?') + 'imw=512&imh=512&ima=fit&impolicy=Letterbox&letterbox=false' },
+      large(url) { return url + (url.includes('?') ? '&' : '?') + 'imw=1280&imh=1280&ima=fit&impolicy=Letterbox&letterbox=false' },
+      steamPage(id) { return 'https://steamcommunity.com/sharedfiles/filedetails/?id=' + encodeURIComponent(id) },
+      nameOf(id) { return this.byId.get(id)?.title || this.packs[id] || this.$t('fork.env_item', { id }) },
+      take(tree) {
+        this.items = (tree.items || []).map((i) => ({ ...i, tags: i.tags || [], needs: i.needs || [], about: i.about || '', subs: i.subs || 0, bytes: i.bytes || 0 }))
+        this.here = new Set(tree.here || [])
+        this.trend = new Map((tree.trending || []).map((id, n) => [id, n]))
+        this.packs = tree.packs || {}
+        this.fetched = tree.fetched || 0
+        this.total = tree.total || 0
+        this.note = tree.error ? (tree.key === false ? this.$t('fork.env_no_key') : this.$t('fork.env_steam_said', { why: tree.error })) : ''
+      },
+      /** Asks the host; while the companion app has not handed the catalog over yet, asks again every two seconds for a while. */
+      async load() {
+        clearTimeout(this.watching)
+        try {
+          const tree = await getPlacesCatalog()
+          this.error = ''
+          const empty = !(tree.items || []).length && !tree.error
+          if (!empty) this.take(tree)
+          if (tree.waiting || empty) {
+            if (this.tries++ < 90) { this.watching = setTimeout(() => this.load(), 2000) } else { this.loaded = true; this.asking = false; this.note = this.$t('fork.env_no_app') }
+            if (!empty) this.loaded = true
+            return
+          }
+          this.loaded = true
+          this.asking = false
+        } catch (e) {
+          this.error = e.message
+          this.loaded = true
+          this.asking = false
+        }
+      },
+      async fresh() {
+        this.asking = true
+        this.tries = 0
+        try {
+          await refreshPlacesCatalog()
+          this.watching = setTimeout(() => this.load(), 1500)
+        } catch (e) {
+          this.error = e.message
+          this.asking = false
+        }
+      },
+      open(item) {
+        this.one = item
+        this.$nextTick(() => this.$refs.one.showModal())
+      },
+      backdrop(event) { if (event.target === this.$refs.one) this.$refs.one.close() },
+    },
+  })
+
+  initApp(app)
+</script>
+</html>

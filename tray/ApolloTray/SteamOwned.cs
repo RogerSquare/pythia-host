@@ -58,6 +58,13 @@ public static class SteamOwned
             if (File.Exists(file)) File.Delete(file);
     }
 
+    /// <summary>
+    /// The key, for another question to api.steampowered.com from this program (the Workshop's
+    /// catalog, <see cref="SteamWorkshop"/>). The same rules hold for whoever takes it: to Steam
+    /// and nowhere else, never logged, never handed on.
+    /// </summary>
+    internal static string? KeyForSteam() => ReadKey();
+
     static string? ReadKey()
     {
         try

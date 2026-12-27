@@ -285,3 +285,25 @@ TEST(Places, RemovingMovesAndDeletesNothing) {
   EXPECT_EQ(places::file(folder.dir, "Removed/Shore.jpg", "picture"), std::nullopt);
   EXPECT_EQ(places::file(folder.dir, "Shore.jpg", "picture"), std::nullopt);
 }
+
+TEST(Places, TheCatalogIsKeptAsHandedOverAndAskedForOnce) {
+  // Nothing yet, and nothing asked of the companion app until the console looks.
+  EXPECT_FALSE(places::set_catalog("not json"));
+  EXPECT_FALSE(places::set_catalog(R"({"items":7})"));
+  EXPECT_FALSE(places::set_catalog(R"([1,2])"));
+  EXPECT_TRUE(places::catalog().empty());
+  EXPECT_EQ(places::catalog_wanted(), 0);
+  places::want_catalog(false);
+  EXPECT_EQ(places::catalog_wanted(), 1);
+  // A fresh one asked for is not forgotten by a plain ask after it.
+  places::want_catalog(true);
+  places::want_catalog(false);
+  EXPECT_EQ(places::catalog_wanted(), 2);
+  const std::string handed = R"({"items":[{"id":"2006661698","title":"Russell's Lab"}],"here":["2006661698"],"fetched":1800000000})";
+  EXPECT_TRUE(places::set_catalog(handed));
+  EXPECT_EQ(places::catalog(), handed);
+  EXPECT_EQ(places::catalog_wanted(), 0);
+  // Something that is not a catalog leaves the one that is there.
+  EXPECT_FALSE(places::set_catalog("{}"));
+  EXPECT_EQ(places::catalog(), handed);
+}
