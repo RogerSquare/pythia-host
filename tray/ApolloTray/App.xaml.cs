@@ -36,6 +36,16 @@ public partial class App : Application
     /// <summary>What Apollo was last given as the not-installed list, so it is only sent when it changes. Null: send it.</summary>
     string? _librarySent;
     bool _installing;
+    /// <summary>Games being begun quietly now: asked for, and Steam has not taken them up yet.</summary>
+    readonly HashSet<int> _installStarting = new();
+    /// <summary>Games handed to Steam's own install window, and when: a device is told the answer is wanted here.</summary>
+    readonly Dictionary<int, DateTime> _installAsked = new();
+    /// <summary>How downloads stood at the last look, so a device is only told when that changes.</summary>
+    string _installsSeen = "";
+    int _installsCount;
+    DateTime _installsLooked = DateTime.MinValue;
+    /// <summary>Downloads are looked at often until then: something was asked for, or is arriving.</summary>
+    DateTime _installsWatched = DateTime.MinValue;
     bool _polling;
     /// <summary>The VR session this PC runs for a headset, when it runs one.</summary>
     readonly VrSession _vr = new();
@@ -87,6 +97,13 @@ public partial class App : Application
         if (ArgAfter(e.Args, "--vr-selftest") is string vrTest)
         {
             RunThenExit(() => { Environment.ExitCode = SteamVrSelfTest.Run(vrTest); return Task.CompletedTask; }, vrTest + ".error.txt");
+            return;
+        }
+        // --install-selftest <file> checks the reckoning behind installs without Steam's window,
+        // and says what this PC's library folders are. It reads, writes that one file, and exits.
+        if (ArgAfter(e.Args, "--install-selftest") is string installTest)
+        {
+            RunThenExit(() => { Environment.ExitCode = SteamInstallSelfTest.Run(installTest); return Task.CompletedTask; }, installTest + ".error.txt");
             return;
         }
         if (ArgAfter(e.Args, "--check-pc") is string checkFile)
@@ -274,6 +291,7 @@ public partial class App : Application
                 if (next.Reachable) _nextCatalogSync = DateTime.MinValue;
             }
             if (next.Reachable && next.InstallRequests > 0) _ = InstallRequestedAsync();
+            if (next.Reachable) LookAtInstalls();
             if ((next.Stream?.Name) != (_status.Stream?.Name))
             {
                 Log.Info(next.Stream != null ? $"Streaming to {next.Stream.Name}" : "Not streaming");
@@ -467,9 +485,11 @@ public partial class App : Application
         var vrFacts = SteamVr.Facts(steam, here, vr, _vrKitWhole);
         // Whether the desk sound setting does anything on this PC goes with it: a device leaves the control out where it does not.
         var deskSound = PcCheck.HandoffPresent();
-        var mark = $"{deskSound}|{facts}|{fetched:o}|{missing.Count}|{string.Join(",", here.OrderBy(g => g.Source, StringComparer.Ordinal).Select(g => $"{g.Source}@{g.LastPlayed}"))}|{string.Join(",", favorites.OrderBy(f => f))}|{vrFacts}|{string.Join(",", vr.Select(g => $"{g.Key}:{g.Value}"))}";
+        // The games not installed that are on their way, and how far each has got.
+        var installs = await Task.Run(() => InstallsFor(steam, missing));
+        var mark = $"{string.Join(",", installs.Select(p => $"{p.AppId}:{p.State}:{p.Done}/{p.Total}"))}|{deskSound}|{facts}|{fetched:o}|{missing.Count}|{string.Join(",", here.OrderBy(g => g.Source, StringComparer.Ordinal).Select(g => $"{g.Source}@{g.LastPlayed}"))}|{string.Join(",", favorites.OrderBy(f => f))}|{vrFacts}|{string.Join(",", vr.Select(g => $"{g.Key}:{g.Value}"))}";
         if (mark == _librarySent) return;
-        if (await _api.SetLibraryAsync(missing, here, favorites, facts, vr, vrFacts, deskSound))
+        if (await _api.SetLibraryAsync(missing, here, favorites, facts, vr, vrFacts, deskSound, installs))
         {
             var first = _librarySent == null;
             _librarySent = mark;
@@ -573,9 +593,11 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// A streaming device asked for games to be installed. Hand each to Steam, which shows its
-    /// own install window on this PC. Only games on the owner's fetched list that are in fact
-    /// not installed are passed on.
+    /// A streaming device asked for games to be installed. Begun without Steam's install window
+    /// where that can be done (<see cref="SteamInstall"/>: Steam is restarted, hidden, so not
+    /// while anything is played here or streamed from here); otherwise, and for any game Steam
+    /// does not take up that way, handed to Steam's own window on this PC, as before. Only
+    /// games on the owner's fetched list that are in fact not installed are passed on.
     /// </summary>
     async Task InstallRequestedAsync()
     {
@@ -588,6 +610,7 @@ public partial class App : Application
             var (owned, _) = SteamOwned.Stored(SteamOwned.AccountId(steam));
             var installed = SteamLibrary.Scan(steam).Where(g => g.Shortcut == null).Select(g => g.AppId);
             var missing = SteamOwned.NotInstalled(owned, installed).ToDictionary(g => g.AppId);
+            var wanted = new List<(int AppId, string Name)>();
             foreach (var id in asked.Distinct())
             {
                 if (!missing.TryGetValue(id, out var game))
@@ -595,12 +618,106 @@ public partial class App : Application
                     Log.Warn($"Steam library: a device asked to install app {id}, which is not on the list of games not installed. Ignored");
                     continue;
                 }
-                Log.Info($"Steam library: a device asked to install \"{game.Name}\" ({id}); handing it to Steam");
+                wanted.Add((id, game.Name));
+            }
+            if (wanted.Count == 0) return;
+            _installsWatched = DateTime.UtcNow.AddMinutes(30);
+
+            IReadOnlyDictionary<int, bool> begun = new Dictionary<int, bool>();
+            var whyNot = WhyNotQuietly();
+            if (whyNot == null)
+            {
+                Log.Info("Steam install: a device asked for " + string.Join(", ", wanted.Select(g => $"\"{g.Name}\" ({g.AppId})")) + "; beginning without Steam's window");
+                foreach (var (id, _) in wanted) _installStarting.Add(id);
+                TellDevicesOfInstalls();
+                try { begun = await SteamInstall.StartQuietlyAsync(steam, wanted, words => Log.Info("Steam install: " + words)); }
+                finally { foreach (var (id, _) in wanted) _installStarting.Remove(id); }
+            }
+            else
+            {
+                Log.Info($"Steam install: not without Steam's window just now ({whyNot})");
+            }
+            foreach (var (id, name) in wanted)
+            {
+                if (begun.TryGetValue(id, out var ok) && ok) continue;
+                Log.Info($"Steam library: handing \"{name}\" ({id}) to Steam's own install window");
+                _installAsked[id] = DateTime.UtcNow;
                 Process.Start(new ProcessStartInfo($"steam://install/{id}") { UseShellExecute = true });
             }
+            TellDevicesOfInstalls();
         }
         catch (Exception ex) { Log.Error("Steam library install request", ex); }
         finally { _installing = false; }
+    }
+
+    /// <summary>
+    /// Why a download cannot be begun without Steam's window right now, in words for the log.
+    /// Null when it can: Steam is restarted for it, which must not happen under a game.
+    /// </summary>
+    string? WhyNotQuietly()
+    {
+        if (SteamLibrary.RunningAppId() != 0) return "a Steam game is running on this PC";
+        if (_status.Stream != null) return "a device is streaming from this PC";
+        if (_vr.Running) return "a VR session is up";
+        if (!SteamInstall.SignedIn()) return "nobody is signed in to Steam";
+        return null;
+    }
+
+    /// <summary>What devices were told of downloads is out of date: tell them at the next look.</summary>
+    void TellDevicesOfInstalls()
+    {
+        _installsLooked = DateTime.MinValue;
+        _installsSeen = "?";
+    }
+
+    /// <summary>
+    /// Looks at how Steam's downloads stand, and tells devices when that has changed: every four
+    /// seconds while something has been asked for or is arriving, and twice a minute otherwise
+    /// (a download begun at the PC itself is then noticed too). Reading it is a look at the small
+    /// records Steam keeps of its games.
+    /// </summary>
+    void LookAtInstalls()
+    {
+        var now = DateTime.UtcNow;
+        if (now - _installsLooked < TimeSpan.FromSeconds(now < _installsWatched ? 4 : 30)) return;
+        _installsLooked = now;
+        if (SteamLibrary.SteamPath() is not string steam) return;
+        _ = Task.Run(() => SteamInstall.InProgress(steam)).ContinueWith(done =>
+        {
+            if (done.IsFaulted) return;
+            var seen = string.Join(",", done.Result.Values.OrderBy(p => p.AppId).Select(p => $"{p.AppId}:{p.State}:{p.Done}/{p.Total}"))
+                + "|" + string.Join(",", _installStarting.OrderBy(id => id)) + "|" + string.Join(",", _installAsked.Keys.OrderBy(id => id));
+            if (done.Result.Count > 0 || _installStarting.Count > 0) _installsWatched = DateTime.UtcNow.AddMinutes(2);
+            if (seen == _installsSeen) return;
+            // A game that was arriving and is no longer has arrived (or been given up): the
+            // host's list of games is brought in step now, not at its next turn.
+            if (done.Result.Count < _installsCount) _nextCatalogSync = DateTime.MinValue;
+            _installsCount = done.Result.Count;
+            _installsSeen = seen;
+            _librarySent = null;
+            _ = PublishLibraryAsync();
+        }, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    /// <summary>
+    /// The games not installed that are on their way: begun quietly and not taken up yet, being
+    /// fetched by Steam, or waiting on Steam's own window here.
+    /// </summary>
+    IReadOnlyList<InstallProgress> InstallsFor(string? steam, IReadOnlyList<OwnedGame> missing)
+    {
+        if (steam == null) return Array.Empty<InstallProgress>();
+        var progress = SteamInstall.InProgress(steam);
+        // An answer at Steam's window shows as a record; one never given is forgotten after a quarter of an hour.
+        foreach (var id in _installAsked.Where(a => progress.ContainsKey(a.Key) || DateTime.UtcNow - a.Value > TimeSpan.FromMinutes(15)).Select(a => a.Key).ToList())
+            _installAsked.Remove(id);
+        var list = new List<InstallProgress>();
+        foreach (var game in missing)
+        {
+            if (_installStarting.Contains(game.AppId)) list.Add(new InstallProgress(game.AppId, "starting", 0, 0));
+            else if (progress.TryGetValue(game.AppId, out var found)) list.Add(found);
+            else if (_installAsked.ContainsKey(game.AppId)) list.Add(new InstallProgress(game.AppId, "asked", 0, 0));
+        }
+        return list;
     }
 
     void UpdateTray()

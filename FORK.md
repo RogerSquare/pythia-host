@@ -418,8 +418,27 @@ Apollo runs as SYSTEM.
   for one to be installed with `GET /library/install?appid=N` (needs Launch Apps; only an id on
   the list is accepted). Apollo queues the request and counts it in `/api/session`
   (`install_requests`); the tray takes it (`POST /api/library/requests/take`), checks the game
-  is on its own list and not installed, and hands it to Steam (`steam://install/N`), which
-  shows its install window on the PC. Nothing is installed without that window being answered.
+  is on its own list and not installed, and begins the download without Steam's install
+  window where it can (`SteamInstall.cs`). Steam has no command for that: its own link
+  (`steam://install/N`) always opens a window on the PC to choose a drive and confirm. What it
+  honours is a game's record in a library folder (`appmanifest_N.acf` with `StateFlags` 1026,
+  "needs an update, one has been started"), which it reads when it starts. So the tray writes
+  that record into the library folder with the most free room (only folders that are there
+  count: Steam goes on listing a library whose drive has gone), closes Steam (`-shutdown`),
+  starts it hidden (`-silent`), and watches for up to two minutes for Steam to take the record
+  up (rewrite it, or make `steamapps\downloading\N`). A record Steam leaves alone is taken
+  away again, if it is still as written, and the game is handed to Steam's own window as
+  before. Steam is not restarted while a Steam game runs on the PC, a device streams from it,
+  a VR session is up or nobody is signed in: then, too, it is Steam's own window. This is how
+  other launchers do it; Valve documents none of it. Not yet tried against Steam on a PC
+  (2026-12-27): `--install-selftest <file>` checks the reckoning and says what the PC has.
+  The post to `/api/library` also carries `"installing": [{"appid", "state", "total",
+  "done"}]` for the games among those not installed that are on their way (`"starting"`:
+  asked for, not begun; `"downloading"`: Steam is fetching it, with `BytesDownloaded` of
+  `BytesToDownload` from its record; `"asked"`: Steam's own window is up on the PC), together
+  with `"quiet_install": true` and `"install_to": {"drive", "free"}`. The tray looks at the
+  records every four seconds while something is on its way and twice a minute otherwise, and
+  posts when what it sees has changed. A client shows it on the game's cover.
   The same post carries `"played": [{"source", "last"}]`: when Steam last saw each installed
   game played (`LastPlayed` in its manifest, `LastPlayTime` for a shortcut), by the marker its
   entry has in Apollo's app list. A client can order its list by it. This part needs no key.

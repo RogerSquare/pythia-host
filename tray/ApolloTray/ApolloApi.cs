@@ -221,8 +221,16 @@ public sealed class ApolloApi : IDisposable
     /// the marker its entry carries in Apollo's app list. Names and numbers only: the key the
     /// list was fetched with is not part of it.
     /// </summary>
-    public Task<bool> SetLibraryAsync(IEnumerable<OwnedGame> notInstalled, IEnumerable<SteamGame> installed, IEnumerable<long> favorites, SteamFacts steam, IReadOnlyDictionary<int, VrKind> vr, VrFacts vrFacts, bool deskSound) => PostOkAsync("api/library", new
+    public Task<bool> SetLibraryAsync(IEnumerable<OwnedGame> notInstalled, IEnumerable<SteamGame> installed, IEnumerable<long> favorites, SteamFacts steam, IReadOnlyDictionary<int, VrKind> vr, VrFacts vrFacts, bool deskSound, IEnumerable<InstallProgress>? installs = null) => PostOkAsync("api/library", new
     {
+        // The games among those not installed that are on their way: asked for ("starting"),
+        // being fetched by Steam with how many bytes of how many ("downloading"), or waiting on
+        // Steam's own window on this PC ("asked"). A device that does not know the field ignores it.
+        installing = (installs ?? Array.Empty<InstallProgress>()).Select(p => new { appid = p.AppId, state = p.State, total = p.Total, done = p.Done }).ToArray(),
+        // This PC begins a download without Steam's install window where it can, and where a
+        // new game would go: the drive, and how much room it has.
+        quiet_install = true,
+        install_to = InstallTarget(),
         games = notInstalled.Select(g => new { appid = g.AppId, name = g.Name, minutes = g.MinutesPlayed, last = g.LastPlayed }).ToArray(),
         played = installed.Where(g => g.LastPlayed > 0).Select(g => new { source = g.Source, last = g.LastPlayed }).ToArray(),
         // The owner's Favorites collection in Steam, by Steam's number for each game.
@@ -232,6 +240,17 @@ public sealed class ApolloApi : IDisposable
         vr = VrFor(vr),
         setup = SetupFor(steam, vrFacts, deskSound),
     });
+
+    /// <summary>The drive a new game would go to and its free room, for a device to say before it asks. Null without Steam.</summary>
+    static object? InstallTarget()
+    {
+        if (SteamLibrary.SteamPath() is not string steam) return null;
+        var libraries = SteamInstall.Libraries(steam);
+        var folder = SteamInstall.ChooseLibrary(libraries);
+        if (folder == null) return null;
+        var free = libraries.First(l => l.Folder == folder).Free;
+        return new { drive = System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(folder))?.TrimEnd('\\') ?? "", free };
+    }
 
     /// <summary>
     /// What a streaming device is told about this PC's setup, so it can say what is still to do
