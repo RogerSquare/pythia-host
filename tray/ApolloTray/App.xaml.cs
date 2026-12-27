@@ -115,10 +115,12 @@ public partial class App : Application
         // written, the download its log names, the figure reckoned, and beside it what Steam's
         // own records say. It reads only, writes that one file, and exits: for seeing the
         // reckoning against a real download without changing the tray that is installed.
+        // (--stand-in-folder <folder> and --stand-in-process <name> put a folder with a
+        // logs\content_log.txt and another process in Steam's place, for rehearsing it.)
         if (ArgAfter(e.Args, "--download-watch") is string watchFile)
         {
             var seconds = int.TryParse(ArgAfter(e.Args, watchFile), out var asked) && asked > 0 ? asked : 600;
-            RunThenExit(() => SteamInstallSelfTest.WatchAsync(watchFile, seconds), watchFile + ".error.txt");
+            RunThenExit(() => SteamInstallSelfTest.WatchAsync(watchFile, seconds, ArgAfter(e.Args, "--stand-in-folder"), ArgAfter(e.Args, "--stand-in-process")), watchFile + ".error.txt");
             return;
         }
         // --workshop-selftest <file> checks the reading of Steam's Workshop answers against made-up

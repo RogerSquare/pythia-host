@@ -151,6 +151,9 @@ public sealed class SteamDownloadMeter
         finally { CloseHandle(handle); }
     }
 
+    /// <summary>The name of Steam's process. Another only where a check stands something in for Steam.</summary>
+    public string ProcessName { get; init; } = "steam";
+
     int _steamPid;
     DateTime _steamSought = DateTime.MinValue;
 
@@ -169,7 +172,7 @@ public sealed class SteamDownloadMeter
             try
             {
                 using var known = Process.GetProcessById(_steamPid);
-                if (string.Equals(known.ProcessName, "steam", StringComparison.OrdinalIgnoreCase) && WrittenBy(_steamPid) is long bytes)
+                if (string.Equals(known.ProcessName, ProcessName, StringComparison.OrdinalIgnoreCase) && WrittenBy(_steamPid) is long bytes)
                     return new Written(_steamPid, bytes);
             }
             catch (ArgumentException) { }
@@ -178,7 +181,7 @@ public sealed class SteamDownloadMeter
         }
         if (!eager && (DateTime.UtcNow - _steamSought).TotalSeconds < 10) return null;
         _steamSought = DateTime.UtcNow;
-        var found = Process.GetProcessesByName("steam");
+        var found = Process.GetProcessesByName(ProcessName);
         try
         {
             foreach (var process in found)
@@ -204,6 +207,7 @@ public sealed class SteamDownloadMeter
     int _lookedPid;
     DownloadBegun? _reckoned;
     long _writtenAtStart;
+    DateTime _lookedAtStart;
     double _shown;
 
     /// <summary>
@@ -243,16 +247,18 @@ public sealed class SteamDownloadMeter
             // watch that began later has only its first look to go by, and what was written
             // before that is then missing from the figure, never added to it.
             var before = _looks.Where(look => look.At <= open.At).ToList();
-            _writtenAtStart = before.Count > 0 ? before[^1].Bytes : _looks[0].Bytes;
+            (_lookedAtStart, _writtenAtStart) = before.Count > 0 ? before[^1] : _looks[0];
             _reckoned = open;
             _shown = Math.Min(Most, (double)open.StageDone / open.StageTotal);
         }
         var staged = open.StageDone + Math.Max(0, steam.Bytes - _writtenAtStart);
         _shown = Math.Max(_shown, Math.Min(Most, (double)staged / open.StageTotal));
 
-        // How fast, over the last looks: eight seconds' worth, or what there is of it.
+        // How fast, over the last looks: eight seconds' worth, or what there is of it since the
+        // download began. (The time before it began is no part of its speed: counted in, the
+        // first seconds of a download said it would take ten times as long as it did.)
         double perSecond = 0;
-        var then = _looks.FirstOrDefault(look => (now - look.At).TotalSeconds <= 8);
+        var then = _looks.FirstOrDefault(look => look.At >= _lookedAtStart && (now - look.At).TotalSeconds <= 8);
         var span = then.At == default ? 0 : (now - then.At).TotalSeconds;
         if (span >= 1.5 && _shown < Most) perSecond = Math.Max(0, steam.Bytes - then.Bytes) / span / open.StageTotal;
         return new DownloadEstimate(open.AppId, _shown, perSecond, open.DownloadTotal);

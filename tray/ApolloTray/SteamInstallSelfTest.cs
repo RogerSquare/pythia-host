@@ -20,12 +20,12 @@ public static class SteamInstallSelfTest
     /// this PC, a line each time something has changed, added to <paramref name="file"/> as it
     /// goes. Reads only.
     /// </summary>
-    public static async System.Threading.Tasks.Task WatchAsync(string file, int seconds)
+    public static async System.Threading.Tasks.Task WatchAsync(string file, int seconds, string? standInFolder = null, string? standInProcess = null)
     {
-        var steam = SteamLibrary.SteamPath();
-        File.WriteAllText(file, $"watching Steam at {steam ?? "(none)"} for {seconds} s, from {DateTime.Now:HH:mm:ss}\n");
+        var steam = standInFolder ?? SteamLibrary.SteamPath();
+        File.WriteAllText(file, $"watching {(standInFolder == null ? "Steam" : "a stand-in for Steam")} at {steam ?? "(none)"} for {seconds} s, from {DateTime.Now:HH:mm:ss}\n");
         if (steam == null) return;
-        var meter = new SteamDownloadMeter();
+        var meter = standInProcess == null ? new SteamDownloadMeter() : new SteamDownloadMeter { ProcessName = standInProcess };
         var last = "";
         for (var second = 0; second < seconds; second++)
         {
@@ -37,7 +37,7 @@ public static class SteamInstallSelfTest
                 + (meter.Open is { } open ? $"; log: app {open.AppId} from {open.StageDone}/{open.StageTotal}" : "; log: none")
                 + (running != null ? $"; reckoned {running.Share * 100:N1}% at {running.SharePerSecond * 100:N2}%/s" : "; reckoned: nothing")
                 + "; records: " + (records.Count == 0 ? "none" : string.Join(", ", records.Values.Select(p => $"{p.AppId} {p.State} {p.Done}/{p.Total}")))
-                + (running != null && records.TryGetValue(running.AppId, out var record) ? $"; told: {Told(SteamInstall.With(record, running))}" : "");
+                + (running == null ? "" : $"; told: {Told(SteamInstall.With(records.TryGetValue(running.AppId, out var record) ? record : new InstallProgress(running.AppId, "starting", 0, 0), running))}");
             if (said != last) File.AppendAllText(file, $"{DateTime.Now:HH:mm:ss} {said}\n");
             last = said;
             await System.Threading.Tasks.Task.Delay(1000);
@@ -114,6 +114,8 @@ public static class SteamInstallSelfTest
         // Counted from what Steam had written at the last look before it began (5,000,000 at :44).
         var tenth = meter.Look(began.AddSeconds(8), new(57064, 5_000_000 + toStage / 10));
         Check("meter: a tenth of it written is a tenth", tenth is { AppId: 1796470, DownloadTotal: toFetch } && Math.Abs(tenth.Share - 0.1) < 0.0005);
+        // (Four seconds since the look it is counted from, not the eight since Steam started.)
+        Check("meter: its speed is reckoned from when it began", tenth != null && Math.Abs(tenth.SharePerSecond - 0.025) < 0.0005);
         DownloadEstimate? steady = tenth;
         for (var second = 10; second <= 20; second += 2)
             steady = meter.Look(began.AddSeconds(second), new(57064, 5_000_000 + toStage / 10 + toStage / 100 * (second - 8)));
