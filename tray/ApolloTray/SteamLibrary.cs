@@ -148,23 +148,37 @@ public static class SteamLibrary
     /// shortcut's is its 32-bit id). Steam keeps its collections, synced between the owner's
     /// machines, in a file of [name, record] pairs; a record's value is itself JSON text.
     /// </summary>
-    public static IReadOnlySet<long> Favorites(string steamPath)
+    public static IReadOnlySet<long> Favorites(string steamPath) => Collection(steamPath, FavoriteCollection, "favorites");
+
+    /// <summary>
+    /// The games in the owner's Hidden collection in Steam, the same way. Read only: Steam has
+    /// no command for putting a game there, and its file is Steam's own to write.
+    /// </summary>
+    public static IReadOnlySet<long> Hidden(string steamPath) => Collection(steamPath, HiddenCollection, "hidden games");
+
+    public const string FavoriteCollection = "user-collections.favorite";
+    public const string HiddenCollection = "user-collections.hidden";
+
+    static IReadOnlySet<long> Collection(string steamPath, string name, string forLog)
     {
         var config = ActiveConfigDir(steamPath);
         var file = config != null ? Path.Combine(config, "cloudstorage", "cloud-storage-namespace-1.json") : null;
         if (file == null || !File.Exists(file)) return new HashSet<long>();
         try
         {
-            return ParseFavorites(File.ReadAllText(file));
+            return ParseCollection(File.ReadAllText(file), name);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
         {
-            Log.Warn($"Steam favorites: {ex.Message}");
+            Log.Warn($"Steam {forLog}: {ex.Message}");
             return new HashSet<long>();
         }
     }
 
-    public static IReadOnlySet<long> ParseFavorites(string json)
+    public static IReadOnlySet<long> ParseFavorites(string json) => ParseCollection(json, FavoriteCollection);
+
+    /// <summary>The games one of Steam's own collections holds, from the text of its collections file.</summary>
+    public static IReadOnlySet<long> ParseCollection(string json, string name)
     {
         var ids = new HashSet<long>();
         using var doc = System.Text.Json.JsonDocument.Parse(json);
@@ -172,7 +186,7 @@ public static class SteamLibrary
         foreach (var pair in doc.RootElement.EnumerateArray())
         {
             if (pair.ValueKind != System.Text.Json.JsonValueKind.Array || pair.GetArrayLength() < 2) continue;
-            if (pair[0].GetString() != "user-collections.favorite") continue;
+            if (pair[0].GetString() != name) continue;
             var record = pair[1];
             if (record.TryGetProperty("is_deleted", out var gone) && gone.ValueKind == System.Text.Json.JsonValueKind.True) continue;
             if (!record.TryGetProperty("value", out var value) || value.GetString() is not { Length: > 0 } text) continue;

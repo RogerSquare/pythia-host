@@ -53,6 +53,16 @@ public static class SteamInstallSelfTest
         Check("progress: never more than there is", SteamInstall.ParseProgress(arriving.Replace("\"16000000000\"", "\"99000000000\"")) is { Done: 64000000000 });
         Check("progress: not a record", SteamInstall.ParseProgress("half a fi") == null);
 
+        // Steam's own collections: Favorites and Hidden, from the one file
+        var collections = """
+            [["user-collections.favorite",{"key":"user-collections.favorite","timestamp":1,"value":"{\"id\":\"favorite\",\"name\":\"Favorites\",\"added\":[620,1245620],\"removed\":[]}","version":"7"}],
+             ["user-collections.hidden",{"key":"user-collections.hidden","timestamp":2,"value":"{\"id\":\"hidden\",\"name\":\"Hidden\",\"added\":[400,4000,3340853043],\"removed\":[10]}","version":"9"}],
+             ["user-collections.uc-abc",{"key":"user-collections.uc-abc","timestamp":3,"is_deleted":true,"version":"3"}]]
+            """;
+        Check("collections: the hidden games, a shortcut's long number among them", SteamLibrary.ParseCollection(collections, SteamLibrary.HiddenCollection).SetEquals(new long[] { 400, 4000, 3340853043 }));
+        Check("collections: the favorites are still their own", SteamLibrary.ParseFavorites(collections).SetEquals(new long[] { 620, 1245620 }));
+        Check("collections: a file without a hidden collection", SteamLibrary.ParseCollection("[]", SteamLibrary.HiddenCollection).Count == 0);
+
         // This PC, read only
         lines.Add("");
         var steam = SteamLibrary.SteamPath();
@@ -64,6 +74,7 @@ public static class SteamInstallSelfTest
                 lines.Add($"this PC: library {folder}: {games} record(s), {free / 1_000_000_000} GB free");
             lines.Add($"this PC: a new game would go to {SteamInstall.ChooseLibrary(libraries) ?? "(nowhere)"}");
             var arrivingNow = SteamInstall.InProgress(steam);
+            lines.Add($"this PC: Steam's own collections: {SteamLibrary.Favorites(steam).Count} favorite(s), {SteamLibrary.Hidden(steam).Count} hidden");
             lines.Add(arrivingNow.Count == 0 ? "this PC: no record of a game that is not fully installed"
                 : "this PC: not fully installed: " + string.Join(", ", arrivingNow.Values.Select(p => $"{p.AppId} {p.State} {p.Done}/{p.Total}")));
         }

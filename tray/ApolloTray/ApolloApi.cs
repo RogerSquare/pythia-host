@@ -221,8 +221,11 @@ public sealed class ApolloApi : IDisposable
     /// the marker its entry carries in Apollo's app list. Names and numbers only: the key the
     /// list was fetched with is not part of it.
     /// </summary>
-    public Task<bool> SetLibraryAsync(IEnumerable<OwnedGame> notInstalled, IEnumerable<SteamGame> installed, IEnumerable<long> favorites, SteamFacts steam, IReadOnlyDictionary<int, VrKind> vr, VrFacts vrFacts, bool deskSound, IEnumerable<InstallProgress>? installs = null) => PostOkAsync("api/library", new
+    public Task<bool> SetLibraryAsync(IEnumerable<OwnedGame> notInstalled, IEnumerable<SteamGame> installed, IEnumerable<long> favorites, SteamFacts steam, IReadOnlyDictionary<int, VrKind> vr, VrFacts vrFacts, bool deskSound, IEnumerable<InstallProgress>? installs = null, IEnumerable<long>? hidden = null) => PostOkAsync("api/library", new
     {
+        // The owner's Hidden collection in Steam, by Steam's number for each game, installed or
+        // not. A device leaves those out of its library, as Steam does. Read only.
+        hidden = (hidden ?? Array.Empty<long>()).OrderBy(h => h).ToArray(),
         // The games among those not installed that are on their way: asked for ("starting"),
         // being fetched by Steam with how many bytes of how many ("downloading"), or waiting on
         // Steam's own window on this PC ("asked"). A device that does not know the field ignores it.

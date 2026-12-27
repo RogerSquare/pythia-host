@@ -480,6 +480,7 @@ public partial class App : Application
         IReadOnlyList<SteamGame> here = steam == null ? Array.Empty<SteamGame>() : await Task.Run(() => SteamLibrary.Scan(steam));
         var missing = SteamOwned.NotInstalled(owned, here.Where(g => g.Shortcut == null).Select(g => g.AppId));
         IReadOnlySet<long> favorites = steam == null ? new HashSet<long>() : SteamLibrary.Favorites(steam);
+        IReadOnlySet<long> hidden = steam == null ? new HashSet<long>() : SteamLibrary.Hidden(steam);
         var facts = new SteamFacts(steam != null, account != null, here.Count, hasKey, owned.Count, missing.Count);
         IReadOnlyDictionary<int, VrKind> vr = steam == null ? new Dictionary<int, VrKind>() : SteamVr.Among(VrCandidates(here, owned), steam);
         var vrFacts = SteamVr.Facts(steam, here, vr, _vrKitWhole);
@@ -487,9 +488,9 @@ public partial class App : Application
         var deskSound = PcCheck.HandoffPresent();
         // The games not installed that are on their way, and how far each has got.
         var installs = await Task.Run(() => InstallsFor(steam, missing));
-        var mark = $"{string.Join(",", installs.Select(p => $"{p.AppId}:{p.State}:{p.Done}/{p.Total}"))}|{deskSound}|{facts}|{fetched:o}|{missing.Count}|{string.Join(",", here.OrderBy(g => g.Source, StringComparer.Ordinal).Select(g => $"{g.Source}@{g.LastPlayed}"))}|{string.Join(",", favorites.OrderBy(f => f))}|{vrFacts}|{string.Join(",", vr.Select(g => $"{g.Key}:{g.Value}"))}";
+        var mark = $"{string.Join(",", hidden.OrderBy(h => h))}|{string.Join(",", installs.Select(p => $"{p.AppId}:{p.State}:{p.Done}/{p.Total}"))}|{deskSound}|{facts}|{fetched:o}|{missing.Count}|{string.Join(",", here.OrderBy(g => g.Source, StringComparer.Ordinal).Select(g => $"{g.Source}@{g.LastPlayed}"))}|{string.Join(",", favorites.OrderBy(f => f))}|{vrFacts}|{string.Join(",", vr.Select(g => $"{g.Key}:{g.Value}"))}";
         if (mark == _librarySent) return;
-        if (await _api.SetLibraryAsync(missing, here, favorites, facts, vr, vrFacts, deskSound, installs))
+        if (await _api.SetLibraryAsync(missing, here, favorites, facts, vr, vrFacts, deskSound, installs, hidden))
         {
             var first = _librarySent == null;
             _librarySent = mark;

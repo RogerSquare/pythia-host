@@ -445,6 +445,11 @@ Apollo runs as SYSTEM.
   It also carries `"favorites": [number, ...]`: the owner's Favorites collection in Steam, read
   from the account's `config\cloudstorage\cloud-storage-namespace-1.json` (the record named
   `user-collections.favorite`), by Steam's number for each game. No key needed for this either.
+  And `"hidden": [number, ...]`: the owner's Hidden collection in Steam, from the same file
+  (`user-collections.hidden`), installed or not. A device leaves those games out of its
+  library, as Steam does, and lists them where hidden games are shown. It is read only: Steam
+  has no command for hiding a game, and its collections file is Steam's own (it carries
+  versions and goes through Steam Cloud), so a hide made on a device stays on that device.
 - **Testing**: `ApolloTray.exe --scan-steam` and `--plan-steam` write
   `%LOCALAPPDATA%\ApolloTray\steam-report.json` (the games found; with `--plan`, also what would be
   added, updated or removed) and exit. Neither writes to Apollo.
