@@ -8,9 +8,9 @@
 
 :root,
 [data-bs-theme=light] {
-  --fl-accent: #c08c00;          /* amber, darkened so text/fills on light keep 4.5:1 */
-  --fl-accent-fill: #ffc83d;
-  --fl-on-accent: #1b1b1b;
+  --fl-accent: #005fb8;          /* Windows 11's own blue, as a light app shows it; see "the PC's accent" below */
+  --fl-accent-fill: #005fb8;
+  --fl-on-accent: #ffffff;
   --fl-bg: #f3f3f3;              /* Mica (light) */
   --fl-card: #fbfbfb;
   --fl-card-2: #ffffff;
@@ -31,9 +31,9 @@
 }
 
 [data-bs-theme=dark] {
-  --fl-accent: #ffc83d;
-  --fl-accent-fill: #ffc83d;
-  --fl-on-accent: #1b1b1b;
+  --fl-accent: #60cdff;          /* the same blue as a dark app shows it: light, with dark text on it */
+  --fl-accent-fill: #60cdff;
+  --fl-on-accent: #000000;
   --fl-bg: #202020;              /* Mica (dark) */
   --fl-card: #2b2b2b;
   --fl-card-2: #323232;
@@ -51,6 +51,29 @@
   --fl-danger-bg: #442726;
   --fl-info-bg: #2b2b2b;
   --fl-shadow: 0 8px 16px rgba(0, 0, 0, 0.36);
+}
+
+/*
+ * The PC's accent. The console is to look like a part of Windows (the owner, 2026-12-27: "it
+ * should follow the windows color scheme so that it looks native"), so where the browser tells a
+ * page the accent colour chosen in Windows' settings (Firefox and its relatives do; Chromium did
+ * not when this was written), buttons, switches and marks take it: a shade darker in a light
+ * app, a light shade with dark text in a dark one, as Windows itself shows it. Elsewhere it is
+ * Windows 11's own blue, above. Light or dark already follows Windows (theme.js).
+ */
+@supports (color: AccentColor) {
+  :root,
+  [data-bs-theme=light] {
+    --fl-accent: color-mix(in srgb, AccentColor 80%, black);
+    --fl-accent-fill: color-mix(in srgb, AccentColor 90%, black);
+    --fl-on-accent: AccentColorText;
+  }
+
+  [data-bs-theme=dark] {
+    --fl-accent: color-mix(in srgb, AccentColor 45%, white);
+    --fl-accent-fill: color-mix(in srgb, AccentColor 50%, white);
+    --fl-on-accent: #000000;
+  }
 }
 
 :root,
@@ -76,15 +99,15 @@
   --bs-border-radius-lg: var(--fl-radius-card);
   --bs-link-color: var(--fl-accent);
   --bs-link-hover-color: var(--fl-accent);
-  --bs-link-color-rgb: 192, 140, 0;
-  --bs-link-hover-color-rgb: 192, 140, 0;
+  --bs-link-color-rgb: 0, 95, 184;
+  --bs-link-hover-color-rgb: 0, 95, 184;
   --bs-heading-color: var(--fl-text);
   --bs-focus-ring-color: color-mix(in srgb, var(--fl-accent) 45%, transparent);
 }
 
 [data-bs-theme=dark] {
-  --bs-link-color-rgb: 255, 200, 61;
-  --bs-link-hover-color-rgb: 255, 200, 61;
+  --bs-link-color-rgb: 96, 205, 255;
+  --bs-link-hover-color-rgb: 96, 205, 255;
 }
 
 body {
@@ -670,3 +693,8 @@ body > .container-fluid {
   clip: rect(0, 0, 0, 0) !important;
   white-space: nowrap !important;
 }
+
+/* Links take the accent itself. Bootstrap paints them from three numbers (--bs-link-color-rgb),
+   which cannot hold a colour the browser only names, such as the PC's accent. */
+a { color: var(--bs-link-color); }
+a:hover { color: var(--bs-link-hover-color); }
