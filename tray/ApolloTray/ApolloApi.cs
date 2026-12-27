@@ -249,7 +249,7 @@ public sealed class ApolloApi : IDisposable
         var folder = SteamInstall.ChooseLibrary(libraries);
         if (folder == null) return null;
         var free = libraries.First(l => l.Folder == folder).Free;
-        return new { drive = System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(folder))?.TrimEnd('\\') ?? "", free };
+        return new { drive = System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(folder))?.TrimEnd('\\').ToUpperInvariant() ?? "", free };
     }
 
     /// <summary>
