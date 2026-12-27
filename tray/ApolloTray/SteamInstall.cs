@@ -14,7 +14,11 @@ namespace ApolloTray;
 /// "starting": asked for, Steam has not begun yet. "downloading": Steam is fetching it.
 /// "asked": Steam's own install window is up on this PC, waiting for an answer there.
 /// </param>
-public sealed record InstallProgress(int AppId, string State, long Total, long Done);
+/// <param name="Rate">
+/// How many of <paramref name="Total"/>'s bytes arrive in a second at the moment, where that is
+/// known (a download reckoned as it runs, see <see cref="SteamDownloadMeter"/>); 0 where it is not.
+/// </param>
+public sealed record InstallProgress(int AppId, string State, long Total, long Done, long Rate = 0);
 
 /// <summary>
 /// Starts a Steam download without Steam's install window, and reads how far downloads have got.
@@ -101,6 +105,21 @@ public static class SteamInstall
         long done = keys.TryGetValue("BytesDownloaded", out var d) && long.TryParse(d, out var dv) ? dv : 0;
         // Before Steam has taken the record up it has no sizes: asked for, not begun.
         return new InstallProgress(id, total > 0 ? "downloading" : "starting", total, Math.Min(done, total));
+    }
+
+    /// <summary>
+    /// A game's progress with what is reckoned of the download Steam is working on, where that
+    /// is this game: the larger of the two figures (the record's is Steam's own, and stands
+    /// still between the moments Steam writes it), with how fast it goes. A game Steam's record
+    /// has no sizes for yet takes them from the download.
+    /// </summary>
+    public static InstallProgress With(InstallProgress progress, DownloadEstimate? running)
+    {
+        if (running == null || running.AppId != progress.AppId || progress.State == "asked") return progress;
+        var total = progress.Total > 0 ? progress.Total : running.DownloadTotal;
+        if (total <= 0) return progress;
+        var done = Math.Min(total, Math.Max(progress.Done, (long)(running.Share * total)));
+        return new InstallProgress(progress.AppId, "downloading", total, done, (long)(running.SharePerSecond * total));
     }
 
     /// <summary>Every game with a record that is not fully installed, by Steam's number for it.</summary>

@@ -42,6 +42,10 @@ public partial class App : Application
     readonly Dictionary<int, DateTime> _installAsked = new();
     /// <summary>How downloads stood at the last look, so a device is only told when that changes.</summary>
     string _installsSeen = "";
+    string _installsStanding = "";
+    /// <summary>How far a running download has got, reckoned between the moments Steam writes it down.</summary>
+    readonly SteamDownloadMeter _downloadMeter = new();
+    volatile DownloadEstimate? _downloadNow;
     int _installsCount;
     DateTime _installsLooked = DateTime.MinValue;
     /// <summary>Downloads are looked at often until then: something was asked for, or is arriving.</summary>
@@ -104,6 +108,17 @@ public partial class App : Application
         if (ArgAfter(e.Args, "--install-selftest") is string installTest)
         {
             RunThenExit(() => { Environment.ExitCode = SteamInstallSelfTest.Run(installTest); return Task.CompletedTask; }, installTest + ".error.txt");
+            return;
+        }
+        // --download-watch <file> [seconds] writes down, once a second for that long (ten minutes
+        // unless said), what the download meter makes of Steam on this PC: what Steam has
+        // written, the download its log names, the figure reckoned, and beside it what Steam's
+        // own records say. It reads only, writes that one file, and exits: for seeing the
+        // reckoning against a real download without changing the tray that is installed.
+        if (ArgAfter(e.Args, "--download-watch") is string watchFile)
+        {
+            var seconds = int.TryParse(ArgAfter(e.Args, watchFile), out var asked) && asked > 0 ? asked : 600;
+            RunThenExit(() => SteamInstallSelfTest.WatchAsync(watchFile, seconds), watchFile + ".error.txt");
             return;
         }
         // --workshop-selftest <file> checks the reading of Steam's Workshop answers against made-up
@@ -721,22 +736,36 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Looks at how Steam's downloads stand, and tells devices when that has changed: every four
-    /// seconds while something has been asked for or is arriving, and twice a minute otherwise
-    /// (a download begun at the PC itself is then noticed too). Reading it is a look at the small
-    /// records Steam keeps of its games.
+    /// Looks at how Steam's downloads stand, and tells devices when that has changed: at every
+    /// turn (two seconds) while something has been asked for or is arriving, and twice a minute
+    /// otherwise. Reading it is a look at the small records Steam keeps of its games.
+    ///
+    /// The records say how far a download had got when Steam last wrote them, which is when it
+    /// began. How far it has got since is reckoned at every turn from what Steam has written
+    /// (<see cref="SteamDownloadMeter"/>): a look at a count Windows keeps and at the end of
+    /// Steam's log, download or none, so that a download begun at the PC itself is noticed
+    /// within the turn too.
     /// </summary>
     void LookAtInstalls()
     {
         var now = DateTime.UtcNow;
-        if (now - _installsLooked < TimeSpan.FromSeconds(now < _installsWatched ? 4 : 30)) return;
-        _installsLooked = now;
         if (SteamLibrary.SteamPath() is not string steam) return;
+        _downloadMeter.ReadLog(steam);
+        var running = _downloadMeter.Look(DateTime.Now, _downloadMeter.SteamWritten(eager: now < _installsWatched || _installStarting.Count > 0));
+        if (running != null) _installsWatched = now.AddMinutes(2);
+        // (A download just begun or just over: the records are read now, not at their next turn.)
+        if (running?.AppId != _downloadNow?.AppId) _installsLooked = DateTime.MinValue;
+        _downloadNow = running;
+        if (now - _installsLooked < TimeSpan.FromSeconds(now < _installsWatched ? 2 : 30)) return;
+        _installsLooked = now;
         _ = Task.Run(() => SteamInstall.InProgress(steam)).ContinueWith(done =>
         {
             if (done.IsFaulted) return;
-            var seen = string.Join(",", done.Result.Values.OrderBy(p => p.AppId).Select(p => $"{p.AppId}:{p.State}:{p.Done}/{p.Total}"))
+            var arriving = done.Result.Values.OrderBy(p => p.AppId).Select(p => SteamInstall.With(p, _downloadNow)).ToList();
+            // Which games stand how; and how far each has got, which moves at every turn of a download.
+            var standing = string.Join(",", arriving.Select(p => $"{p.AppId}:{p.State}"))
                 + "|" + string.Join(",", _installStarting.OrderBy(id => id)) + "|" + string.Join(",", _installAsked.Keys.OrderBy(id => id));
+            var seen = standing + "|" + string.Join(",", arriving.Select(p => $"{p.Done}/{p.Total}"));
             if (done.Result.Count > 0 || _installStarting.Count > 0) _installsWatched = DateTime.UtcNow.AddMinutes(2);
             if (seen == _installsSeen) return;
             // A game that was arriving and is no longer has arrived (or been given up): the
@@ -744,7 +773,10 @@ public partial class App : Application
             if (done.Result.Count < _installsCount) _nextCatalogSync = DateTime.MinValue;
             _installsCount = done.Result.Count;
             _installsSeen = seen;
-            _librarySent = null;
+            // (Told afresh, with its line in the log, only when a game's standing changed: a
+            // download's figures alone go to the host as they are, every turn.)
+            if (standing != _installsStanding) _librarySent = null;
+            _installsStanding = standing;
             _ = PublishLibraryAsync();
         }, TaskScheduler.FromCurrentSynchronizationContext());
     }
@@ -764,7 +796,7 @@ public partial class App : Application
         foreach (var game in missing)
         {
             if (_installStarting.Contains(game.AppId)) list.Add(new InstallProgress(game.AppId, "starting", 0, 0));
-            else if (progress.TryGetValue(game.AppId, out var found)) list.Add(found);
+            else if (progress.TryGetValue(game.AppId, out var found)) list.Add(SteamInstall.With(found, _downloadNow));
             else if (_installAsked.ContainsKey(game.AppId)) list.Add(new InstallProgress(game.AppId, "asked", 0, 0));
         }
         return list;

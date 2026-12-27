@@ -231,7 +231,8 @@ public sealed class ApolloApi : IDisposable
         // The games among those not installed that are on their way: asked for ("starting"),
         // being fetched by Steam with how many bytes of how many ("downloading"), or waiting on
         // Steam's own window on this PC ("asked"). A device that does not know the field ignores it.
-        installing = (installs ?? Array.Empty<InstallProgress>()).Select(p => new { appid = p.AppId, state = p.State, total = p.Total, done = p.Done }).ToArray(),
+        // ("rate": bytes of the total a second at the moment, where a running download is reckoned; else 0.)
+        installing = (installs ?? Array.Empty<InstallProgress>()).Select(p => new { appid = p.AppId, state = p.State, total = p.Total, done = p.Done, rate = p.Rate }).ToArray(),
         // This PC begins a download without Steam's install window where it can, and where a
         // new game would go: the drive, and how much room it has.
         quiet_install = true,
