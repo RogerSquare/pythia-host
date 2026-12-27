@@ -430,8 +430,11 @@ Apollo runs as SYSTEM.
   away again, if it is still as written, and the game is handed to Steam's own window as
   before. Steam is not restarted while a Steam game runs on the PC, a device streams from it,
   a VR session is up or nobody is signed in: then, too, it is Steam's own window. This is how
-  other launchers do it; Valve documents none of it. Not yet tried against Steam on a PC
-  (2026-12-27): `--install-selftest <file>` checks the reckoning and says what the PC has.
+  other launchers do it; Valve documents none of it. Tried once on the owner's PC
+  (2026-12-27, from the headset, a 27.9 GB game): Steam took the record up 9 seconds after
+  its restart ("Update Required, Update Started" in its `logs\content_log.txt`), kept the
+  folder name the record gave, downloaded with no window and finished "Fully Installed"
+  seven minutes later. `--install-selftest <file>` checks the reckoning and says what the PC has.
   The post to `/api/library` also carries `"installing": [{"appid", "state", "total",
   "done"}]` for the games among those not installed that are on their way (`"starting"`:
   asked for, not begun; `"downloading"`: Steam is fetching it, with `BytesDownloaded` of
