@@ -1729,7 +1729,8 @@ namespace confighttp {
    * @brief Change the VR settings (fork): `kit` (the folder the VR parts are in), `address` (the
    *        one headsets connect to; empty to let the companion app choose), `glove`, `grip`,
    *        `input` (auto, hands, controllers), `controller_like` (sense, touch), `controller_model`
-   *        (shown, hidden), `openxr_switch`.
+   *        (shown, hidden), `openxr_switch`. The choices among them are for every game that has
+   *        none of its own.
    *
    * @api_examples{/api/vr/settings| POST| {"kit":"D:\\Pythia-VR"}}
    */
@@ -1755,8 +1756,8 @@ namespace confighttp {
    * @brief Set or remove how one game's hands are held (fork).
    *
    * `key` is a Steam app id or "default"; `right` and `left` hold pitch, yaw, roll (degrees) and
-   * x, y, z (metres), `left` being null for the mirror of the right. `"remove":true` takes the
-   * game's own hold away, so that it uses the default again.
+   * x, y, z (metres), `left` being null for the mirror of the right. `"remove":true` takes away
+   * all the game has of its own, its hold and its choices, so that it is as every game again.
    *
    * @api_examples{/api/vr/hold| POST| {"key":"418650","right":{"pitch":-2,"yaw":13.5,"roll":0,"x":0,"y":0,"z":-0.008},"left":null}}
    */

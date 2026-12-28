@@ -88,6 +88,15 @@ namespace vr_session {
   bool is_controller_like(std::string_view word);
   /// Whether games are given a controller to draw: "shown", or "hidden" (nothing, for a game that draws it over its own gun).
   bool is_controller_model(std::string_view word);
+  /**
+   * @brief Whether `value` is one the choice `name` can have.
+   *
+   * The choices are glove, grip, input, controller_like and controller_model. There is one set for
+   * every game, and any game can have its own of any of them.
+   */
+  bool is_choice(std::string_view name, std::string_view value);
+  /// Said by a headset in a choice's place, or the hold's: the game's own goes, and it is as every game again.
+  constexpr std::string_view as_every_game = "default";
   /// More tracked controllers than this are not believed of a headset.
   constexpr int most_controllers = 4;
 
@@ -108,6 +117,10 @@ namespace vr_session {
     /// What a game is given to draw for a controller, and for a bare hand standing in for one.
     std::string controller_model = "shown";
     std::map<std::string, hands_t> holds;  ///< By Steam app id, or default_hold.
+    /// What single games have of their own of the five choices above, by Steam app id and then by the
+    /// choice's name. What a game does not have here is as for every game. Kept by game because two of
+    /// them are read by the driver when SteamVR starts: the headset can set a game's before it is started.
+    std::map<std::string, std::map<std::string, std::string>> own_choices;
     /// The owner allows SteamVR to be made the PC's OpenXR runtime for the length of a session.
     bool openxr_switch = false;
     /// What the PC's OpenXR runtime was before a session changed it; empty when nothing is to be put back.
@@ -155,9 +168,11 @@ namespace vr_session {
      * @return The file to put back once it has been silent for companion_gone_seconds, else empty.
      */
     std::string openxr_abandoned(const std::string &current, std::int64_t now);
-    /// Whether games get the controllers now (and not the hands): as chosen, or on "auto" when the
+    /// A choice as a game gets it: its own, else the one for every game (which is also what 0 gets).
+    std::string choice(std::string_view name, int app_id) const;
+    /// Whether a game gets the controllers (and not the hands): as chosen, or on "auto" when the
     /// headset has said it has some.
-    bool controllers_in_use() const;
+    bool controllers_in_use(int app_id) const;
     /// The name of the hold a session for `app_id` uses: its own if it has one, else the default.
     std::string hold_key(int app_id) const;
     hands_t hold_for(int app_id) const;
@@ -182,14 +197,22 @@ namespace vr_session {
      * Names: pitch, yaw, roll, x, y, z for the right hand and the same with "left." in front
      * for the left; glove; grip; input; controller_like; controller_model; pause (1 or 0); controllers (how many
      * tracked controllers the headset has switched on). Unknown names and values that are not numbers are skipped.
-     * Numbers go to the hold of the game the session is running, which gets its own hold the
-     * first time; with no session, to the default.
+     * Numbers and choices are for one game: the one `appid` names (0: for every game), else the one
+     * the session is running, else every game. A game gets its own hold the first time a number of
+     * it is set, and its own of a choice when that is chosen. "default" as a choice, or as `hold`,
+     * takes the game's own away again.
      *
      * @return Whether anything that is saved has changed.
      */
     bool change_hands(const std::map<std::string, std::string> &values, std::int64_t now);
-    /// The same names and values, a line each, for the headset: what `change_hands` reads.
-    std::string hands_text(std::int64_t now) const;
+    /// The game `values` is about, as said above; nothing when `appid` is there and is no number of a game.
+    std::optional<int> game_meant(const std::map<std::string, std::string> &values, std::int64_t now) const;
+    /// The same names and values, a line each, for the headset: what `change_hands` reads, as the
+    /// game `app_id` gets them, and which of them are its own.
+    std::string hands_text(std::int64_t now, int app_id) const;
+    std::string hands_text(std::int64_t now) const {
+      return hands_text(now, session_app(now));
+    }
     /// The file the SteamVR driver reads: the hold in use now, the choices, the pause, and whether
     /// games get the hands or the controllers.
     std::string hands_file(std::int64_t now) const;

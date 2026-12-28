@@ -570,6 +570,27 @@ in front, `glove` (`grip`, `fingers`, `hidden`), `grip` (`middle`, `fist`, `none
 `controller_like`, `controller_model` and `controllers` (see Controllers below), and `pause` (`1` keeps the hands' and the
 controllers' buttons from the game for eight seconds, `0` gives them back).
 
+### Each game's own
+
+Any game can have its own of the hold and of five choices: `glove`, `grip`, `input`,
+`controller_like` and `controller_model` (the last three under Controllers). What a game does not
+have of its own is as for every game (`games` in `config\pythia-host-vr.json`; the ones for every
+game are where they always were, so a file from before reads the same).
+
+- Without more said, a change on `/vr/hands` is for the game the session is running, and with no
+  session for every game. A choice made in a game's panel is therefore that game's from then on;
+  before 2026-12-28 the choices, unlike the hold, were every game's wherever they were made.
+- `appid=<Steam app id>` names the game, running or not, and `appid=0` what every game gets. The
+  headset sets a game from its library this way. Two of the choices are read by the driver when
+  SteamVR starts; the tray says which game a session is for well before it starts SteamVR (step 4
+  above), so the driver's file has the game's own by then.
+- `default` in a choice's place, or as `hold`, takes the game's own away.
+- The answer says `per_game=1` (a host from before does not, and takes a choice for every game
+  whatever `appid` says: a headset has to look before it sends one), `own_choices=<names>`,
+  `own` (1 when the hold is its own) and `every.<choice>`, what the game would get without.
+- The web UI's VR page has the ones for every game at the top and lists each game with something
+  of its own; Remove there takes all of it away.
+
 ### Controllers
 
 A headset can have tracked controllers of its own (PlayStation VR2 Sense on a Vision Pro). The
@@ -621,7 +642,7 @@ CloudXR through Apple's streaming session at all, how they sit in a game, and vi
 | `GET /api/vr` | Settings, every hold, the session, what the tray found on the PC, the OpenXR runtime now |
 | `POST /api/vr/sync` | The tray's report in; requests and settings out |
 | `POST /api/vr/settings` | `kit` (the VR folder), `address`, `glove`, `grip`, `input`, `controller_like`, `controller_model`, `openxr_switch` |
-| `POST /api/vr/hold` | Set a game's hold (`key`, `right`, `left`) or remove it (`remove`) |
+| `POST /api/vr/hold` | Set a game's hold (`key`, `right`, `left`), or take away all it has of its own (`remove`) |
 | `POST /api/vr/stop` | End the session |
 
 Saved in `config\pythia-host-vr.json`. The web UI's VR page shows all of it.

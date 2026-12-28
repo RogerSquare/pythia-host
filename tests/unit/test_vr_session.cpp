@@ -63,7 +63,7 @@ TEST(VrSaved, RoundTripsAndForgivesAHandEditedFile) {
   // always was until a headset says it has controllers.
   EXPECT_EQ(odd.input, "auto");
   EXPECT_EQ(odd.controller_like, "sense");
-  EXPECT_FALSE(odd.controllers_in_use());
+  EXPECT_FALSE(odd.controllers_in_use(0));
   EXPECT_EQ(odd.holds.size(), 2u);
   EXPECT_EQ(odd.holds.at("default").right, (hold_t {89, 0, 0, 0, 0, -0.15}));
   EXPECT_EQ(odd.holds.at("620"), hands_t {});
@@ -287,8 +287,10 @@ TEST(VrHands, AChangeDuringASessionBelongsToThatGame) {
   EXPECT_FALSE(store.change_hands({{"yaw", "sideways"}, {"wobble", "3"}, {"glove", "mittens"}, {"left.", "1"}}, now));
   EXPECT_TRUE(store.change_hands({{"pitch", "200"}, {"glove", "fingers"}, {"grip", "none"}}, now));
   EXPECT_EQ(store.holds.at("418650").right.pitch, 89);
-  EXPECT_EQ(store.glove, "fingers");
-  EXPECT_EQ(store.grip, "none");
+  EXPECT_EQ(store.choice("glove", 418650), "fingers");
+  EXPECT_EQ(store.choice("grip", 418650), "none");
+  EXPECT_EQ(store.glove, "grip");
+  EXPECT_EQ(store.grip, "middle");
 }
 
 TEST(VrHands, WithNoSessionTheDefaultIsChanged) {
@@ -340,20 +342,20 @@ TEST(VrHands, TheTextForAHeadsetReadsBackTheSame) {
 TEST(VrControllers, OnAutomaticTheHeadsetDecides) {
   auto store = reported("playing", 418650);
   // Nothing said: hands, as it was before there were controllers.
-  EXPECT_FALSE(store.controllers_in_use());
+  EXPECT_FALSE(store.controllers_in_use(418650));
   EXPECT_NE(store.hands_file(now).find("input_now=hands\n"), std::string::npos);
 
   // How many it has is not something to save.
   EXPECT_FALSE(store.change_hands({{"controllers", "2"}}, now));
   EXPECT_EQ(store.controllers_seen, 2);
-  EXPECT_TRUE(store.controllers_in_use());
+  EXPECT_TRUE(store.controllers_in_use(418650));
   EXPECT_NE(store.hands_file(now).find("input_now=controllers\n"), std::string::npos);
   EXPECT_NE(store.hands_text(now).find("input=auto\ncontrollers=2\nusing=controllers\n"), std::string::npos);
   EXPECT_EQ(store.overview(now)["controllers"], (nlohmann::json {{"seen", 2}, {"in_use", true}}));
 
   // Switched off again in the middle of a game.
   store.change_hands({{"controllers", "0"}}, now);
-  EXPECT_FALSE(store.controllers_in_use());
+  EXPECT_FALSE(store.controllers_in_use(418650));
   EXPECT_NE(store.hands_file(now).find("input_now=hands\n"), std::string::npos);
 
   // What is not a count changes nothing; a silly count is cut down.
@@ -371,22 +373,23 @@ TEST(VrControllers, AChoiceOverrulesWhatTheHeadsetHas) {
 
   // Chosen in the headset: saved, like the other choices.
   EXPECT_TRUE(store.change_hands({{"input", "hands"}}, now));
-  EXPECT_FALSE(store.controllers_in_use());
+  EXPECT_FALSE(store.controllers_in_use(418650));
   EXPECT_NE(store.hands_text(now).find("input=hands\ncontrollers=2\nusing=hands\n"), std::string::npos);
 
   store.change_hands({{"controllers", "0"}}, now);
   EXPECT_TRUE(store.change_hands({{"input", "controllers"}}, now));
-  EXPECT_TRUE(store.controllers_in_use());
+  EXPECT_TRUE(store.controllers_in_use(418650));
   EXPECT_NE(store.hands_file(now).find("input_now=controllers\n"), std::string::npos);
 
   EXPECT_FALSE(store.change_hands({{"input", "feet"}}, now));
-  EXPECT_EQ(store.input, "controllers");
+  EXPECT_EQ(store.choice("input", 418650), "controllers");
+  EXPECT_EQ(store.input, "auto");
 
   // What games are told the controllers are, from the headset's panel too: saved, and told back.
   EXPECT_NE(store.hands_text(now).find("using=controllers\ncontroller_like=sense\n"), std::string::npos);
   EXPECT_TRUE(store.change_hands({{"controller_like", "touch"}}, now));
   EXPECT_FALSE(store.change_hands({{"controller_like", "wand"}}, now));
-  EXPECT_EQ(store.controller_like, "touch");
+  EXPECT_EQ(store.choice("controller_like", 418650), "touch");
   EXPECT_NE(store.hands_text(now).find("controller_like=touch\n"), std::string::npos);
   EXPECT_NE(store.hands_file(now).find("controller_like=touch\n"), std::string::npos);
 }
@@ -446,6 +449,132 @@ TEST(VrControllers, WhatGamesAreToldTheyAreGoesToTheDriver) {
   EXPECT_EQ(kept.controller_model, "hidden");
   kept.load(nlohmann::json::parse(R"({"controller_model":"gone"})"));
   EXPECT_EQ(kept.controller_model, "hidden");
+}
+
+TEST(VrGames, WithNothingOfItsOwnAGameGetsWhatEveryGameGets) {
+  // The owner's file from before choices were kept by game: every game gets just what it did.
+  store_t store;
+  store.load(nlohmann::json::parse(R"({"glove":"fingers","grip":"none","input":"auto","controller_like":"touch","controller_model":"hidden"})"));
+  store.sync({{"state", {{"stage", "playing"}, {"appid", 620980}}}}, now);
+  EXPECT_NE(store.hands_file(now).find("glove=fingers\ngrip=none\npause_until=0\ninput_now=hands\ncontroller_like=touch\ncontroller_model=hidden\n"), std::string::npos);
+  EXPECT_NE(store.hands_text(now).find("per_game=1\nown_choices=\nevery.glove=fingers\nevery.grip=none\nevery.input=auto\nevery.controller_like=touch\nevery.controller_model=hidden\n"), std::string::npos);
+  EXPECT_TRUE(store.own_choices.empty());
+}
+
+TEST(VrGames, AGameIsSetBeforeItIsStarted) {
+  auto store = reported();
+  // From the headset's game list, with nothing running.
+  EXPECT_TRUE(store.change_hands({{"appid", "418650"}, {"controller_model", "hidden"}, {"controller_like", "touch"}}, now));
+  EXPECT_EQ(store.controller_model, "shown");
+  EXPECT_EQ(store.choice("controller_model", 418650), "hidden");
+  EXPECT_EQ(store.choice("controller_model", 620), "shown");
+  EXPECT_NE(store.hands_text(now, 418650).find("own_choices=controller_like,controller_model\n"), std::string::npos);
+  EXPECT_NE(store.hands_text(now, 418650).find("game=418650\n"), std::string::npos);
+  EXPECT_NE(store.hands_text(now, 418650).find("every.controller_model=shown\n"), std::string::npos);
+  EXPECT_NE(store.hands_text(now, 620).find("own_choices=\n"), std::string::npos);
+  // Nothing runs: the driver's file is as for every game.
+  EXPECT_NE(store.hands_file(now).find("controller_like=sense\ncontroller_model=shown\n"), std::string::npos);
+
+  // The companion app says which game it is getting SteamVR ready for before it starts SteamVR,
+  // which is when the driver reads these two.
+  store.ask_start(418650, "Vision Pro", now + 1);
+  store.sync({{"state", {{"stage", "preparing"}, {"appid", 418650}}}}, now + 2);
+  EXPECT_NE(store.hands_file(now + 2).find("controller_like=touch\ncontroller_model=hidden\n"), std::string::npos);
+
+  // Another game's session has none of it.
+  store.sync({{"state", {{"stage", "idle"}, {"appid", 0}}}}, now + 3);
+  store.sync({{"state", {{"stage", "preparing"}, {"appid", 620}}}}, now + 4);
+  EXPECT_NE(store.hands_file(now + 4).find("controller_like=sense\ncontroller_model=shown\n"), std::string::npos);
+}
+
+TEST(VrGames, TheGameNamedIsTheOneChanged) {
+  auto store = reported("playing", 418650);
+  // Another than the one that runs, and what every game gets, while one runs.
+  EXPECT_TRUE(store.change_hands({{"appid", "620"}, {"glove", "hidden"}, {"yaw", "4"}}, now));
+  EXPECT_TRUE(store.change_hands({{"appid", "0"}, {"grip", "fist"}}, now));
+  EXPECT_EQ(store.choice("glove", 620), "hidden");
+  EXPECT_EQ(store.holds.at("620").right.yaw, 4);
+  EXPECT_EQ(store.choice("glove", 418650), "grip");
+  EXPECT_FALSE(store.holds.contains("418650"));
+  EXPECT_EQ(store.grip, "fist");
+  EXPECT_FALSE(store.own_choices.contains("418650"));
+  // What is chosen for every game reaches the one that runs, unless it has its own.
+  EXPECT_EQ(store.choice("grip", 418650), "fist");
+  EXPECT_TRUE(store.change_hands({{"grip", "none"}}, now));
+  EXPECT_TRUE(store.change_hands({{"appid", "0"}, {"grip", "middle"}}, now));
+  EXPECT_EQ(store.choice("grip", 418650), "none");
+
+  // A name that is no game's changes nothing, and least of all what every game gets.
+  const auto before = store.saved();
+  for (const char *odd : {"", "beat saber", "-5", "620x", "99999999999999"}) {
+    EXPECT_FALSE(store.change_hands({{"appid", odd}, {"glove", "fingers"}, {"pitch", "9"}}, now)) << odd;
+    EXPECT_FALSE(store.game_meant({{"appid", odd}}, now).has_value()) << odd;
+  }
+  EXPECT_EQ(store.saved(), before);
+  EXPECT_EQ(store.game_meant({{"glove", "grip"}}, now), 418650);
+  EXPECT_EQ(store.game_meant({{"appid", "0"}}, now), 0);
+}
+
+TEST(VrGames, WhatAGameHasOfItsOwnCanBeTakenAway) {
+  auto store = reported();
+  store.change_hands({{"appid", "620"}, {"glove", "hidden"}, {"input", "hands"}, {"yaw", "4"}}, now);
+  EXPECT_TRUE(store.change_hands({{"appid", "620"}, {"glove", "default"}}, now));
+  EXPECT_EQ(store.choice("glove", 620), "grip");
+  EXPECT_EQ(store.own_choices.at("620").size(), 1u);
+  EXPECT_TRUE(store.change_hands({{"appid", "620"}, {"input", "default"}}, now));
+  EXPECT_FALSE(store.own_choices.contains("620"));
+  EXPECT_TRUE(store.holds.contains("620"));
+  EXPECT_TRUE(store.change_hands({{"appid", "620"}, {"hold", "default"}}, now));
+  EXPECT_FALSE(store.holds.contains("620"));
+
+  // There is nothing to go back to for what every game gets.
+  store.change_hands({{"appid", "0"}, {"roll", "3"}}, now);
+  EXPECT_FALSE(store.change_hands({{"appid", "0"}, {"glove", "default"}, {"hold", "default"}}, now));
+  EXPECT_EQ(store.glove, "grip");
+  EXPECT_EQ(store.holds.at("default").right.roll, 3);
+}
+
+TEST(VrGames, AreSavedAndReadBack) {
+  store_t store;
+  store.change_hands({{"appid", "418650"}, {"controller_model", "hidden"}}, now);
+  store_t again;
+  again.load(store.saved());
+  EXPECT_EQ(again.own_choices, store.own_choices);
+
+  // A file edited by hand: what cannot be read is left out, game by game and choice by choice.
+  store_t odd;
+  odd.load(nlohmann::json::parse(R"({"games":{"620":{"glove":"mittens","grip":"fist","wobble":"grip","input":3},"default":{"glove":"hidden"},"Portal":{"glove":"hidden"},"630":"hidden","640":{}}})"));
+  ASSERT_EQ(odd.own_choices.size(), 1u);
+  EXPECT_EQ(odd.own_choices.at("620"), (std::map<std::string, std::string> {{"grip", "fist"}}));
+  EXPECT_EQ(odd.glove, "grip");
+}
+
+TEST(VrGames, TheWebConsoleSeesThemAndTakesThemAway) {
+  auto store = reported("playing", 620);
+  store.holds["default"] = hands_t {hold_t {1, 0, 0, 0, 0, 0}, std::nullopt};
+  store.holds["418650"] = hands_t {hold_t {2, 0, 0, 0, 0, 0}, std::nullopt};
+  store.change_hands({{"input", "hands"}}, now);
+  store.change_hands({{"controllers", "2"}}, now);
+
+  const auto shown = store.overview(now);
+  ASSERT_EQ(shown["holds"].size(), 3u);
+  EXPECT_EQ(shown["holds"][1]["key"], "418650");
+  EXPECT_TRUE(shown["holds"][1]["own_hold"]);
+  EXPECT_TRUE(shown["holds"][1]["choices"].empty());
+  // One with a choice and no hold of its own is listed too, with the hold it uses.
+  EXPECT_EQ(shown["holds"][2]["key"], "620");
+  EXPECT_FALSE(shown["holds"][2]["own_hold"]);
+  EXPECT_EQ(shown["holds"][2]["right"]["pitch"], 1);
+  EXPECT_EQ(shown["holds"][2]["choices"], (nlohmann::json {{"input", "hands"}}));
+  EXPECT_EQ(shown["active"], "620");
+  // The settings are those for every game; what the game being played gets is its own.
+  EXPECT_EQ(shown["settings"]["input"], "auto");
+  EXPECT_FALSE(shown["controllers"]["in_use"]);
+
+  EXPECT_TRUE(store.set_hold({{"key", "620"}, {"remove", true}}).empty());
+  EXPECT_TRUE(store.own_choices.empty());
+  EXPECT_EQ(store.overview(now)["active"], "default");
+  EXPECT_TRUE(store.overview(now)["controllers"]["in_use"]);
 }
 
 TEST(VrWeb, SettingsAreCheckedBeforeAnyIsTaken) {

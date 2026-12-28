@@ -8,12 +8,14 @@
 // standard includes
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <fstream>
 #include <mutex>
+#include <set>
 #include <sstream>
 #include <thread>
 #include <utility>
@@ -121,6 +123,23 @@ namespace vr_session {
       return hands;
     }
 
+    /// The choices a game can have its own of, and where the store keeps the one for every game.
+    constexpr std::array<std::pair<std::string_view, std::string store_t::*>, 5> choices {{
+      {"glove", &store_t::glove},
+      {"grip", &store_t::grip},
+      {"input", &store_t::input},
+      {"controller_like", &store_t::controller_like},
+      {"controller_model", &store_t::controller_model},
+    }};
+
+    /// Where the one for every game is kept, or null when `name` is not a choice.
+    std::string store_t::*choice_named(std::string_view name) {
+      const auto found = std::find_if(choices.begin(), choices.end(), [&](const auto &choice) {
+        return choice.first == name;
+      });
+      return found == choices.end() ? nullptr : found->second;
+    }
+
     /// A hold's name: the default's, or a Steam app id written as a plain number.
     bool is_hold_key(const std::string &key) {
       if (key == default_hold) {
@@ -167,6 +186,11 @@ namespace vr_session {
     return word == "shown" || word == "hidden";
   }
 
+  bool is_choice(std::string_view name, std::string_view value) {
+    return (name == "glove" && is_glove(value)) || (name == "grip" && is_grip(value)) || (name == "input" && is_input(value)) ||
+           (name == "controller_like" && is_controller_like(value)) || (name == "controller_model" && is_controller_model(value));
+  }
+
   nlohmann::json store_t::saved() const {
     nlohmann::json tree;
     tree["kit"] = kit;
@@ -184,6 +208,10 @@ namespace vr_session {
     auto &kept = tree["holds"] = nlohmann::json::object();
     for (const auto &[key, hands] : holds) {
       kept[key] = hands_json(hands);
+    }
+    auto &games = tree["games"] = nlohmann::json::object();
+    for (const auto &[key, own] : own_choices) {
+      games[key] = own;
     }
     return tree;
   }
@@ -223,6 +251,19 @@ namespace vr_session {
       for (const auto &[key, hands] : tree["holds"].items()) {
         if (is_hold_key(key)) {
           holds[key] = hands_from(hands);
+        }
+      }
+    }
+    if (tree.contains("games") && tree["games"].is_object()) {
+      own_choices.clear();
+      for (const auto &[key, own] : tree["games"].items()) {
+        if (!is_hold_key(key) || key == default_hold || !own.is_object()) {
+          continue;
+        }
+        for (const auto &[name, value] : own.items()) {
+          if (value.is_string() && is_choice(name, value.get<std::string>())) {
+            own_choices[key][name] = value.get<std::string>();
+          }
         }
       }
     }
@@ -289,11 +330,21 @@ namespace vr_session {
     return back;
   }
 
-  bool store_t::controllers_in_use() const {
-    if (input == "controllers") {
-      return true;
+  std::string store_t::choice(std::string_view name, int app_id) const {
+    if (app_id > 0) {
+      if (const auto game = own_choices.find(std::to_string(app_id)); game != own_choices.end()) {
+        if (const auto own = game->second.find(std::string {name}); own != game->second.end()) {
+          return own->second;
+        }
+      }
     }
-    return input == "auto" && controllers_seen > 0;
+    const auto every = choice_named(name);
+    return every ? this->*every : std::string {};
+  }
+
+  bool store_t::controllers_in_use(int app_id) const {
+    const auto chosen = choice("input", app_id);
+    return chosen == "controllers" || (chosen == "auto" && controllers_seen > 0);
   }
 
   std::string store_t::hold_key(int app_id) const {
@@ -415,39 +466,47 @@ namespace vr_session {
     return tree;
   }
 
+  std::optional<int> store_t::game_meant(const std::map<std::string, std::string> &values, std::int64_t now) const {
+    const auto named = values.find("appid");
+    if (named == values.end()) {
+      return session_app(now);
+    }
+    int app_id = 0;
+    const auto &text = named->second;
+    const auto [end, wrong] = std::from_chars(text.data(), text.data() + text.size(), app_id);
+    if (wrong != std::errc {} || end != text.data() + text.size() || app_id < 0) {
+      return std::nullopt;
+    }
+    return app_id;
+  }
+
   bool store_t::change_hands(const std::map<std::string, std::string> &values, std::int64_t now) {
+    const auto meant = game_meant(values, now);
+    if (!meant) {
+      // Meant for a game, but not said which in a way that can be read: not to be taken for every game.
+      return false;
+    }
     const auto before = saved();
-    const int app_id = session_app(now);
+    const int app_id = *meant;
     const auto key = app_id > 0 ? std::to_string(app_id) : std::string {default_hold};
 
     for (const auto &[name, value] : values) {
-      if (name == "glove") {
-        if (is_glove(value)) {
-          glove = value;
+      if (const auto every = choice_named(name)) {
+        if (value == as_every_game) {
+          if (const auto game = own_choices.find(key); game != own_choices.end()) {
+            game->second.erase(name);
+            if (game->second.empty()) {
+              own_choices.erase(game);
+            }
+          }
+        } else if (is_choice(name, value)) {
+          (app_id > 0 ? own_choices[key][name] : this->*every) = value;
         }
         continue;
       }
-      if (name == "grip") {
-        if (is_grip(value)) {
-          grip = value;
-        }
-        continue;
-      }
-      if (name == "input") {
-        if (is_input(value)) {
-          input = value;
-        }
-        continue;
-      }
-      if (name == "controller_like") {
-        if (is_controller_like(value)) {
-          controller_like = value;
-        }
-        continue;
-      }
-      if (name == "controller_model") {
-        if (is_controller_model(value)) {
-          controller_model = value;
+      if (name == "hold") {
+        if (value == as_every_game && app_id > 0) {
+          holds.erase(key);
         }
         continue;
       }
@@ -488,18 +547,17 @@ namespace vr_session {
     return saved() != before;
   }
 
-  std::string store_t::hands_text(std::int64_t now) const {
-    const int app_id = session_app(now);
+  std::string store_t::hands_text(std::int64_t now, int app_id) const {
     const auto hands = hold_for(app_id);
     std::ostringstream text;
     text << "like=touch\n"
-         << "glove=" << glove << '\n'
-         << "grip=" << grip << '\n'
-         << "input=" << input << '\n'
+         << "glove=" << choice("glove", app_id) << '\n'
+         << "grip=" << choice("grip", app_id) << '\n'
+         << "input=" << choice("input", app_id) << '\n'
          << "controllers=" << controllers_seen << '\n'
-         << "using=" << (controllers_in_use() ? "controllers" : "hands") << '\n'
-         << "controller_like=" << controller_like << '\n'
-         << "controller_model=" << controller_model << '\n';
+         << "using=" << (controllers_in_use(app_id) ? "controllers" : "hands") << '\n'
+         << "controller_like=" << choice("controller_like", app_id) << '\n'
+         << "controller_model=" << choice("controller_model", app_id) << '\n';
     for (const auto &names : {turns, shifts}) {
       for (auto name : names) {
         text << name << '=' << number(value_of(hands.right, name)) << '\n';
@@ -513,11 +571,28 @@ namespace vr_session {
     text << "pause=" << (pause_until > now ? 1 : 0) << '\n'
          << "game=" << app_id << '\n'
          << "own=" << (app_id > 0 && holds.contains(std::to_string(app_id)) ? 1 : 0) << '\n';
+    // That choices are kept by game at all (a host from before that takes any for every game: a
+    // headset that wants to set one game's has to know), which of them this game has its own of, and
+    // what it would get without them.
+    text << "per_game=1\n"
+         << "own_choices=";
+    if (const auto game = own_choices.find(std::to_string(app_id)); app_id > 0 && game != own_choices.end()) {
+      const char *between = "";
+      for (const auto &[name, value] : game->second) {
+        text << between << name;
+        between = ",";
+      }
+    }
+    text << '\n';
+    for (const auto &[name, every] : choices) {
+      text << "every." << name << '=' << this->*every << '\n';
+    }
     return text.str();
   }
 
   std::string store_t::hands_file(std::int64_t now) const {
-    const auto hands = hold_for(session_app(now));
+    const int app_id = session_app(now);
+    const auto hands = hold_for(app_id);
     std::ostringstream text;
     for (const auto &names : {turns, shifts}) {
       for (auto name : names) {
@@ -532,15 +607,15 @@ namespace vr_session {
         }
       }
     }
-    text << "glove=" << glove << '\n'
-         << "grip=" << grip << '\n'
+    text << "glove=" << choice("glove", app_id) << '\n'
+         << "grip=" << choice("grip", app_id) << '\n'
          << "pause_until=" << pause_until << '\n'
          // For the parts of the driver that are not a hand: which of the two games get, what they
          // are told the controllers are, and whether they are given one to draw (those two are
-         // read when SteamVR starts).
-         << "input_now=" << (controllers_in_use() ? "controllers" : "hands") << '\n'
-         << "controller_like=" << controller_like << '\n'
-         << "controller_model=" << controller_model << '\n';
+         // read when SteamVR starts, which is after the companion app has said which game it is for).
+         << "input_now=" << (controllers_in_use(app_id) ? "controllers" : "hands") << '\n'
+         << "controller_like=" << choice("controller_like", app_id) << '\n'
+         << "controller_model=" << choice("controller_model", app_id) << '\n';
     return text.str();
   }
 
@@ -611,7 +686,9 @@ namespace vr_session {
       return "key is \"default\" or a Steam app id";
     }
     if (body.contains("remove") && body["remove"].is_boolean() && body["remove"].get<bool>()) {
+      // Everything the game has of its own.
       holds.erase(key);
+      own_choices.erase(key);
       return {};
     }
     if (!body.contains("right") || !body["right"].is_object()) {
@@ -630,21 +707,31 @@ namespace vr_session {
     tree["pc"] = companion_alive(now) ? pc : nlohmann::json::object();
     tree["settings"] = {{"kit", kit}, {"address", address}, {"glove", glove}, {"grip", grip}, {"input", input}, {"controller_like", controller_like}, {"controller_model", controller_model}, {"openxr_switch", openxr_switch}};
     // What the headset playing now has said it has, and which of the two games are getting.
-    tree["controllers"] = {{"seen", controllers_seen}, {"in_use", controllers_in_use()}};
+    const int playing = session_app(now);
+    tree["controllers"] = {{"seen", controllers_seen}, {"in_use", controllers_in_use(playing)}};
     auto &list = tree["holds"] = nlohmann::json::array();
     // The default always shows, set or not: it is what every game without its own uses.
     auto first = hands_json(holds.contains(std::string {default_hold}) ? holds.at(std::string {default_hold}) : hands_t {});
     first["key"] = default_hold;
     list.push_back(std::move(first));
+    // Then every game that has anything of its own: how its hands hold things, a choice, or both.
+    std::set<std::string> games;
     for (const auto &[key, hands] : holds) {
-      if (key == default_hold) {
-        continue;
-      }
-      auto entry = hands_json(hands);
+      games.insert(key);
+    }
+    for (const auto &[key, own] : own_choices) {
+      games.insert(key);
+    }
+    games.erase(std::string {default_hold});
+    for (const auto &key : games) {
+      const auto own = holds.find(key);
+      auto entry = hands_json(own != holds.end() ? own->second : hold_for(0));
       entry["key"] = key;
+      entry["own_hold"] = own != holds.end();
+      entry["choices"] = own_choices.contains(key) ? nlohmann::json(own_choices.at(key)) : nlohmann::json::object();
       list.push_back(std::move(entry));
     }
-    tree["active"] = hold_key(session_app(now));
+    tree["active"] = games.contains(std::to_string(playing)) ? std::to_string(playing) : std::string {default_hold};
     tree["paused"] = pause_until > now;
     return tree;
   }
@@ -967,7 +1054,7 @@ namespace vr_session {
       }
       write_hands();
     }
-    return store.hands_text(now);
+    return store.hands_text(now, store.game_meant(values, now).value_or(store.session_app(now)));
   }
 
   nlohmann::json overview() {

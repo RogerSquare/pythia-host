@@ -159,9 +159,10 @@
           <option value="none">{{ $t('fork.vr_grip_none') }}</option>
         </select>
       </div>
+      <div class="fl-caption mt-2">{{ $t('fork.vr_every_game_hint') }}</div>
     </section>
 
-    <!-- How each game's hands hold things -->
+    <!-- What single games have of their own: how their hands hold things, and any of the choices above -->
     <section class="fl-group mb-0" aria-labelledby="holds-h" v-if="vr">
       <h2 id="holds-h">{{ $t('fork.vr_holds') }}</h2>
       <div class="fl-row" v-for="h in vr.holds" :key="h.key">
@@ -343,9 +344,21 @@
       },
       holdName(h) {
         if (h.key === 'default') return this.$t('fork.vr_hold_default')
+        if (h.key === '250820') return 'SteamVR'
         return h.name || this.$t('fork.vr_app', { id: h.key })
       },
+      // The choices a game has of its own, each by the name and the word it has further up the page.
+      choiceWords(h) {
+        const own = h.choices || {}
+        return ['input', 'controller_like', 'controller_model', 'glove', 'grip'].filter((c) => own[c])
+          .map((c) => `${this.$t('fork.vr_' + c)}: ${this.$t('fork.vr_' + c + '_' + own[c])}`)
+      },
       holdSummary(h) {
+        const own = this.choiceWords(h)
+        // (A Pythia Host from before a game could have choices of its own says nothing of this.)
+        return h.own_hold === false ? own.join(' · ') : [...own, this.holdWords(h)].join(' · ')
+      },
+      holdWords(h) {
         const say = (hold) => {
           const v = shown(hold)
           const parts = FIELDS.filter((f) => v[f.name] !== 0).map((f) => `${this.$t('fork.vr_' + f.name)} ${v[f.name]} ${f.unit}`.replace(' °', '°'))

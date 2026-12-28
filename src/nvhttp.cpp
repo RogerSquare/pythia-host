@@ -1948,10 +1948,15 @@ namespace nvhttp {
    * `controller_model` (shown, hidden: whether games are given a controller to draw),
    * `controllers` (how many tracked controllers the headset has switched on) and `pause` (1 keeps
    * the hands' and controllers' buttons from the game for a few seconds, 0 gives them back).
-   * Numbers go to the game the session is running. Answers with every value, a `name=value` line
-   * each, as text.
+   *
+   * Numbers and choices are kept for each game. They are the running game's, or with `appid` those of
+   * the Steam game it names, whether it runs or not (`appid=0`: what every game gets that has none of
+   * its own). `default` as a choice, or as `hold`, takes the game's own away again. Answers with every
+   * value as that game gets it, a `name=value` line each, as text; `own_choices` lists the choices
+   * that are its own, `own` is 1 when the numbers are, and `every.<choice>` is what every game gets.
    *
    * @api_examples{/vr/hands?yaw=13.5| GET| null}
+   * @api_examples{/vr/hands?appid=418650&controller_model=hidden| GET| null}
    */
   void vr_hands(resp_https_t response, req_https_t request) {
     print_req<SunshineHTTPS>(request);
