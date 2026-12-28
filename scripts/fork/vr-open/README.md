@@ -61,6 +61,11 @@ another run gave the same picture within a few milliseconds and 1 dB.
 7.7 ms from head movement to frame received. Both eyes looked right, and the sharp area went with the eyes. SteamVR
 closed by itself and its files were as before.
 
+**With a game** (`-Game 418650 -Seconds 55`, Space Pirate Trainer, same settings): 90 frames in each of the 53 seconds,
+none dropped in SteamVR's own count, 95 Mbit/s, 6.9 ms (slowest 1% 8.3 ms), the eyes' spot sharp in 96% of frames.
+The game's world was right in both eyes and followed the head. SteamVR's menu stood open over it, as there were no
+controllers to close it with, so no game was played.
+
 ## Worth knowing
 
 - The place of the sharp area must come from the same frame. With the place of five frames before, the whole
