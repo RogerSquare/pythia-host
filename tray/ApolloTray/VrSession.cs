@@ -22,8 +22,10 @@ public sealed record VrKit(string Folder)
 {
     public string Endpoint => Path.Combine(Folder, "endpoint", "PythiaVrEndpoint.exe");
     public string Driver => Path.Combine(Folder, "driver");
+    /// <summary>The driver of the route that works with any graphics card. It needs neither CloudXR nor the endpoint.</summary>
+    public string OpenDriver => Path.Combine(Folder, "open");
     /// <summary>The program that asks SteamVR how the game is doing. A kit without it works, with fewer numbers.</summary>
-    public string Numbers => Path.Combine(Folder, "endpoint", "PythiaVrStats.exe");
+    public string Numbers => new[] { "endpoint", "open" }.Select(f => Path.Combine(Folder, f, "PythiaVrStats.exe")).FirstOrDefault(File.Exists) ?? "";
 
     /// <summary>What a session cannot run without, each with the word a person is told when it is absent.</summary>
     IEnumerable<(string File, string What)> Needed()
@@ -41,6 +43,12 @@ public sealed record VrKit(string Folder)
         : Needed().Where(n => !File.Exists(n.File)).Select(n => n.What).Distinct().ToList();
 
     public bool Whole => Missing().Count == 0;
+
+    /// <summary>The same for the route that works with any graphics card: "driver", or nothing when it is whole.</summary>
+    public IReadOnlyList<string> MissingOpen() =>
+        Folder.Length > 0 && new[] { "driver.vrdrivermanifest", @"bin\win64\driver_alvr_server.dll", @"bin\win64\libvpl.dll", @"bin\win64\openvr_api.dll" }
+            .All(f => File.Exists(Path.Combine(OpenDriver, f)))
+            ? Array.Empty<string>() : new[] { "driver" };
 }
 
 /// <summary>One of this PC's addresses a headset could reach.</summary>
@@ -119,6 +127,10 @@ public sealed record VrStatus(VrStage Stage, int AppId = 0, string? Ip = null, i
 /// back, so that whatever VR software the owner has finds SteamVR as it left it. The same is
 /// done when the endpoint dies, when no headset comes, and at the tray's start if a session was
 /// cut short.
+///
+/// That is how it goes with NVIDIA's CloudXR. On the open route, for any graphics card, there is
+/// no endpoint: the driver itself connects to the headset, so SteamVR is started first and the
+/// game once the headset is there. The rest is the same.
 /// </summary>
 public sealed class VrSession : IDisposable
 {
@@ -153,6 +165,10 @@ public sealed class VrSession : IDisposable
 
     VrStatus _status = VrStatus.Idle;
     Process? _endpoint;
+    /// <summary>The driver of the open route, for a session that uses it. Null: CloudXR.</summary>
+    VrOpenDriver? _driver;
+    /// <summary>The view SteamVR was started with, on the open route.</summary>
+    VrView _view = VrView.Usual;
     CancellationTokenSource? _watch;
     string? _pairPicture;
     /// <summary>The game's folder in Steam's library: what runs from it is the game.</summary>
@@ -251,17 +267,21 @@ public sealed class VrSession : IDisposable
 
     /// <summary>Starts a session for a game. One that is already running for it is left alone.</summary>
     /// <param name="headset">Where the headset asked from, when the host says.</param>
-    public async Task StartAsync(int appId, VrKit kit, string? address, string? headset = null)
+    /// <param name="wanted">How the picture is to reach the headset. Null: with CloudXR.</param>
+    public async Task StartAsync(int appId, VrKit kit, string? address, string? headset = null, VrWanted? wanted = null)
     {
         await _busy.WaitAsync();
         try
         {
             var now = Status;
-            if (Running && now.AppId == appId && now.Stage != VrStage.Ending) return;
+            wanted ??= VrWanted.CloudXr;
+            // The open route's driver knows one headset by its address: another one needs a new session.
+            var same = now.AppId == appId && wanted.Open == (_driver != null) && (!wanted.Open || headset == _headsetAddress);
+            if (Running && same && now.Stage != VrStage.Ending) return;
             if (Running) await EndLockedAsync(null);
             _headsetAddress = string.IsNullOrWhiteSpace(headset) ? null : headset;
             _pingSaid = false;
-            await Task.Run(() => Begin(appId, kit, address));
+            await Task.Run(() => Begin(appId, kit, address, wanted));
         }
         finally { _busy.Release(); }
     }
@@ -274,16 +294,18 @@ public sealed class VrSession : IDisposable
         finally { _busy.Release(); }
     }
 
-    void Begin(int appId, VrKit kit, string? address)
+    void Begin(int appId, VrKit kit, string? address, VrWanted wanted)
     {
         Set(new VrStatus(VrStage.Preparing, appId));
         try
         {
-            var missing = kit.Missing();
+            var missing = wanted.Open ? kit.MissingOpen() : kit.Missing();
             if (missing.Count > 0) throw new InvalidOperationException("The VR parts are not all on this PC (" + string.Join(", ", missing) + "). See VR in Pythia Host's settings.");
             if (!_files.Known) throw new InvalidOperationException("SteamVR has not been started on this PC yet. Start it once from Steam, close it, and try again.");
             var ip = VrAddress.Choose(address, VrAddress.All())
                 ?? throw new InvalidOperationException("This PC has no network address a headset could reach.");
+            if (wanted.Open && !VrOpenDriver.Reaches(_headsetAddress))
+                throw new InvalidOperationException("The PC could not tell the headset's address. Connect both to the same network and try again.");
 
             // SteamVR's own number asks for SteamVR by itself: there is no game to find or to close.
             _alone = appId == SteamVr.SteamVrAppId;
@@ -292,14 +314,24 @@ public sealed class VrSession : IDisposable
             CloseGame(_gameFolder);
             CloseSteamVr();
             _files.TakeCopy();
-            _files.UseOnly(kit.Driver);
-            _files.SetRoom();
+            _files.UseOnly(wanted.Open ? kit.OpenDriver : kit.Driver);
+            _files.SetRoom(wanted.Open ? VrOpenDriver.Universe : VrSteamFiles.Universe);
             if (_alone) _files.ShowHome();
 
             _headset = false;
             ForgetStarts();
             _headsetSeen = DateTime.UtcNow;
-            StartEndpoint(kit, ip, appId);
+            if (wanted.Open)
+            {
+                _view = wanted.View;
+                _driver = new VrOpenDriver(kit.OpenDriver);
+                _driver.Write(_headsetAddress!, _view);
+                // The headset listens and the driver comes to it, so there is nothing to wait for here.
+                Change(s => s with { Stage = VrStage.Waiting, Ip = ip, Port = VrOpenDriver.HeadsetPort });
+                _watch = new CancellationTokenSource();
+                Watch(kit, appId, _watch.Token);
+            }
+            else StartEndpoint(kit, ip, appId);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or JsonException or System.ComponentModel.Win32Exception)
         {
@@ -336,6 +368,12 @@ public sealed class VrSession : IDisposable
             catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException) { }
             if (!watch.IsCancellationRequested) _ = EndAsync("The VR endpoint on the PC stopped.");
         });
+        Watch(kit, appId, watch);
+    }
+
+    /// <summary>What a session of either route is followed by, for as long as it runs.</summary>
+    void Watch(VrKit kit, int appId, CancellationToken watch)
+    {
         // The things nobody tells: time passing, and SteamVR going away.
         _ = Task.Run(async () =>
         {
@@ -516,15 +554,7 @@ public sealed class VrSession : IDisposable
                 Change(s => s.Stage == VrStage.Preparing ? s with { Stage = VrStage.Waiting } : s);
                 break;
             case "cloudxr":
-                var headset = Flag("headset");
-                if (headset != _headset)
-                {
-                    _headset = headset;
-                    _headsetSeen = DateTime.UtcNow;
-                    // A new connection gets a new count of tries, and SteamVR straight away.
-                    if (headset) ForgetStarts();
-                }
-                Change(s => s with { Headset = headset });
+                HeadsetIs(Flag("headset"));
                 break;
             case "pair":
                 _pairPicture = Text("picture");
@@ -546,6 +576,38 @@ public sealed class VrSession : IDisposable
         }
     }
 
+    void HeadsetIs(bool headset)
+    {
+        if (headset != _headset)
+        {
+            _headset = headset;
+            _headsetSeen = DateTime.UtcNow;
+            // A new connection gets a new count of tries, and SteamVR straight away.
+            if (headset) ForgetStarts();
+        }
+        Change(s => s with { Headset = headset });
+    }
+
+    /// <summary>
+    /// On the open route the driver writes down how it is doing. What it wrote last stays there
+    /// when SteamVR is gone, so it only counts while SteamVR runs. Returns whether SteamVR has been
+    /// closed to be started afresh.
+    /// </summary>
+    bool HearDriver(VrOpenDriver driver, bool steamVr)
+    {
+        if (!steamVr) { HeadsetIs(false); return false; }
+        if (driver.Read() is not var (streaming, view)) return false;
+        HeadsetIs(streaming);
+        if (view == _view) return false;
+        // SteamVR learns what a headset shows when it starts, and never again.
+        Log.Info($"VR: the headset shows {view.Width}x{view.Height} at {view.Fps}, not {_view.Width}x{_view.Height} at {_view.Fps}; starting SteamVR again for that");
+        _view = view;
+        CloseSteamVr();
+        _steamVrUp = null;
+        _steamVrAsked = DateTime.MinValue;
+        return true;
+    }
+
     /// <summary>Every two seconds while a session runs.</summary>
     void Look(int appId, DateTime began)
     {
@@ -558,15 +620,21 @@ public sealed class VrSession : IDisposable
             if (now - began > ReadyWithin) _ = EndAsync("NVIDIA's CloudXR did not start on the PC.");
             return;
         }
+        var names = Process.GetProcesses().Select(p => { using (p) return p.ProcessName; }).ToList();
+        var driver = _driver;
+        if (driver != null && HearDriver(driver, names.Contains("vrserver", StringComparer.OrdinalIgnoreCase))) return;
         if (!_headset)
         {
             // The game is left running for a headset that looks away for a moment. Not for ever.
             if (now - _headsetSeen > HeadsetWithin)
+            {
                 _ = EndAsync(status.Stage == VrStage.Waiting ? "No headset connected, so VR was closed again on the PC." : null);
-            return;
+                return;
+            }
+            // On the open route SteamVR comes first: it is what connects to the headset.
+            if (driver == null) return;
         }
 
-        var names = Process.GetProcesses().Select(p => { using (p) return p.ProcessName; }).ToList();
         // SteamVR opens Room Setup over everything when it does not like its room. Ours is given
         // to it before it starts, so this is a second line of defence, not the way it is meant to go.
         if (names.Contains("steamvr_room_setup", StringComparer.OrdinalIgnoreCase)) CloseByName("steamvr_room_setup");
@@ -596,11 +664,12 @@ public sealed class VrSession : IDisposable
             }
             _steamVrStarts++;
             _steamVrAsked = now;
-            Change(s => s with { Stage = VrStage.Starting, Game = false });
+            Change(s => s with { Stage = _headset ? VrStage.Starting : s.Stage, Game = false });
             StartSteamVr();
             return;
         }
         _steamVrUp ??= now;
+        if (!_headset) return;      // nobody there yet to play, or back in a moment
 
         // SteamVR by itself: nothing is started into it. Its Home comes up by itself, and once
         // SteamVR has had its moment the headset is told it has what it asked for.
@@ -792,6 +861,7 @@ public sealed class VrSession : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { Log.Error("VR: putting SteamVR's files back", ex); }
         _watch?.Dispose();
         _watch = null;
+        _driver = null;
     }
 
     static string? GameFolder(int appId)

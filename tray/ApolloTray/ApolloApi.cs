@@ -57,7 +57,8 @@ public sealed record HostAnswer(bool Reachable, HostInfo? Info)
 /// </summary>
 /// <summary>One thing asked of the PC about VR: start a game in it, or end the session.</summary>
 /// <param name="Address">Where the device asked from. Empty when the host does not say.</param>
-public sealed record VrOrder(bool Start, int AppId, string Device, string Address = "");
+/// <param name="Wanted">How the picture is to reach it. Null: with CloudXR, as from a host that does not say.</param>
+public sealed record VrOrder(bool Start, int AppId, string Device, string Address = "", VrWanted? Wanted = null);
 
 /// <summary>What the host hands the tray about VR: what was asked, and the owner's settings.</summary>
 /// <param name="Kit">The folder the VR parts are in. Empty: not set.</param>
@@ -293,8 +294,9 @@ public sealed class ApolloApi : IDisposable
     /// </summary>
     /// <param name="stats">Numbers about the stream, by name, for the headset's panel.</param>
     /// <param name="steamVrOpenXr">SteamVR's own OpenXR runtime file, where found. The host checks it before it uses it.</param>
+    /// <param name="missingOpen">What the route for any graphics card lacks; <paramref name="missing"/> is about CloudXR's.</param>
     public async Task<VrOrders?> SyncVrAsync(VrStatus status, IReadOnlyList<string> missing, bool steamVr, IReadOnlyList<VrAddress> addresses,
-        IReadOnlyDictionary<string, double>? stats = null, string? steamVrOpenXr = null)
+        IReadOnlyDictionary<string, double>? stats = null, string? steamVrOpenXr = null, IReadOnlyList<string>? missingOpen = null)
     {
         try
         {
@@ -315,6 +317,7 @@ public sealed class ApolloApi : IDisposable
                 pc = new
                 {
                     missing,
+                    missing_open = missingOpen ?? new[] { "driver" },
                     steamvr = steamVr,
                     steamvr_openxr = steamVrOpenXr ?? "",
                     addresses = addresses.Select(a => new { ip = a.Ip, adapter = a.Adapter, gateway = a.Gateway }).ToArray(),
@@ -332,7 +335,10 @@ public sealed class ApolloApi : IDisposable
                     var appId = request.TryGetProperty("appid", out var id) && id.ValueKind == JsonValueKind.Number ? id.GetInt32() : 0;
                     var device = request.TryGetProperty("device", out var d) ? d.GetString() : null;
                     var from = request.TryGetProperty("address", out var f) && f.ValueKind == JsonValueKind.String ? f.GetString() : null;
-                    if (action is "start" or "stop") asked.Add(new VrOrder(action == "start", appId, device ?? "", from ?? ""));
+                    int Number(string name) => request.TryGetProperty(name, out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var value) ? value : 0;
+                    var open = request.TryGetProperty("route", out var r) && r.ValueKind == JsonValueKind.String && r.GetString() == "open";
+                    var wanted = open ? new VrWanted(true, VrView.From(Number("width"), Number("height"), Number("fps"))) : null;
+                    if (action is "start" or "stop") asked.Add(new VrOrder(action == "start", appId, device ?? "", from ?? "", wanted));
                 }
             }
             string Setting(string name) =>

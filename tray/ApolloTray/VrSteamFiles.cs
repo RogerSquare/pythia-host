@@ -116,7 +116,8 @@ public sealed class VrSteamFiles
     /// knows where the floor is), so the room is that. A room that is already there for our driver
     /// is left as it is: someone may have set it up to their liking.
     /// </summary>
-    public void SetRoom()
+    /// <param name="universe">The name of the driver's room: every driver has its own.</param>
+    public void SetRoom(string universe = Universe)
     {
         if (ConfigDir is not string config) return;
         var file = Path.Combine(config, "chaperone_info.vrchap");
@@ -136,7 +137,7 @@ public sealed class VrSteamFiles
             universes = new JsonArray();
             room["universes"] = universes;
         }
-        if (universes.Any(u => u?["universeID"]?.GetValue<string>() == Universe)) return;
+        if (universes.Any(u => u?["universeID"]?.GetValue<string>() == universe)) return;
 
         // The numbers of the room that was tried and found good with a Vision Pro: the floor where
         // the headset says it is, a seated head 1.6 m above it, and the bounds SteamVR draws kept small.
@@ -153,7 +154,7 @@ public sealed class VrSteamFiles
             ["seated"] = new JsonObject { ["translation"] = new JsonArray(0, -1.6, 0), ["yaw"] = 0 },
             ["standing"] = new JsonObject { ["translation"] = new JsonArray(0, 0, 0), ["yaw"] = 0 },
             ["time"] = DateTime.Now.ToString("ddd MMM dd HH:mm:ss yyyy", CultureInfo.InvariantCulture),
-            ["universeID"] = Universe,
+            ["universeID"] = universe,
         });
         File.WriteAllText(file, room.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }

@@ -1888,8 +1888,14 @@ namespace nvhttp {
    * the wearer is in SteamVR's Home. SteamVR is not among the PC's games, so it is let through
    * by its number; the companion app says so if SteamVR is not on the PC.
    *
+   * `route` says how the picture is to reach the headset: "cloudxr" (when not said) or "open",
+   * which works with any graphics card. `/vr` lists the routes this PC is ready for. For "open",
+   * `width` and `height` (pixels for one eye) and `fps` say what the headset shows, and the
+   * headset has to be listening when it asks: the PC connects to the address the request came from.
+   *
    * @api_examples{/vr/start?appid=418650| GET| null}
    * @api_examples{/vr/start?appid=250820| GET| null}
+   * @api_examples{/vr/start?appid=418650&route=open&width=2560&height=2400&fps=90| GET| null}
    */
   void vr_start(resp_https_t response, req_https_t request) {
     print_req<SunshineHTTPS>(request);
@@ -1910,13 +1916,22 @@ namespace nvhttp {
       write_vr_json(response, SimpleWeb::StatusCode::client_error_not_found, {{"ok", false}, {"message", "That game is not installed on the PC."}});
       return;
     }
-    const auto why_not = vr_session::device_start(app_id, named_cert_p->name, net::addr_to_normalized_string(request->remote_endpoint().address()));
+    std::map<std::string, std::string> values;
+    for (const char *name : {"route", "width", "height", "fps"}) {
+      values[name] = get_arg(args, name, "");
+    }
+    const auto wanted = vr_session::wanted_from(values);
+    if (!wanted) {
+      write_vr_json(response, SimpleWeb::StatusCode::client_error_bad_request, {{"ok", false}, {"message", "This PC does not know that way of streaming VR."}});
+      return;
+    }
+    const auto why_not = vr_session::device_start(app_id, named_cert_p->name, net::addr_to_normalized_string(request->remote_endpoint().address()), *wanted);
     if (!why_not.empty()) {
       BOOST_LOG(info) << "VR: ["sv << named_cert_p->name << "] asked for app "sv << app_id << ", which cannot be started: "sv << why_not;
       write_vr_json(response, SimpleWeb::StatusCode::success_ok, {{"ok", false}, {"message", why_not}});
       return;
     }
-    BOOST_LOG(info) << "VR: ["sv << named_cert_p->name << "] asked for app "sv << app_id << " in VR; waiting for the companion app"sv;
+    BOOST_LOG(info) << "VR: ["sv << named_cert_p->name << "] asked for app "sv << app_id << " in VR ("sv << wanted->route << "); waiting for the companion app"sv;
     write_vr_json(response, SimpleWeb::StatusCode::success_ok, {{"ok", true}});
   }
 
