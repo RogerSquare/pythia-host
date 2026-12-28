@@ -60,13 +60,14 @@ install(DIRECTORY "${CMAKE_BINARY_DIR}/package-extra/tray/"
         OPTIONAL)
 
 # Fork: first-install defaults, the script that closes a Steam game on quit, the licence.
+# (No .txt beside the program: migrate-config.bat, from Sunshine, deletes those as old logs.)
 install(DIRECTORY "${SUNSHINE_SOURCE_ASSETS_DIR}/windows/misc/setup/"
         DESTINATION "scripts"
         COMPONENT assets)
 install(FILES "${CMAKE_SOURCE_DIR}/scripts/fork/close-steam-game.ps1"
         DESTINATION "scripts"
         COMPONENT assets)
-install(FILES "${CMAKE_SOURCE_DIR}/LICENSE" "${CMAKE_SOURCE_DIR}/NOTICE"
+install(FILES "${CMAKE_SOURCE_DIR}/LICENSE" "${CMAKE_SOURCE_DIR}/NOTICE" "${CMAKE_SOURCE_DIR}/THIRD-PARTY-NOTICES"
         DESTINATION "."
         COMPONENT application)
 

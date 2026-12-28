@@ -11,8 +11,23 @@ Pythia Host is a fork of [Apollo](https://github.com/ClassicOldSong/Apollo), whi
 Moonlight clients can connect to it as well.
 
 > [!NOTE]
-> **This is in testing.** There is no installer to download yet, and the headset and phone app is
-> not out. The source of both is here on GitHub to read and to build.
+> **This is in testing.** The headset and phone app is not out yet: testers get it through
+> TestFlight. The source of both is here on GitHub to read and to build.
+
+## Set up your PC
+
+You need Windows 11, and a graphics card from NVIDIA, AMD or Intel with a current driver.
+
+1. Download **PythiaHostSetup.exe** from [Releases](https://github.com/RogerSquare/pythia-host/releases).
+2. Run it. It is not signed yet, so Windows may say it protected your PC: choose **More info**, then
+   **Run anyway**.
+3. A setup window opens by itself. It checks the PC, asks what your monitor and speakers do while
+   you play, and finds your Steam games.
+4. Open Pythia on the headset or phone, choose this PC, and type the four digits it shows into the
+   setup window.
+
+If you have Apollo, its settings and paired devices are carried over and Apollo is switched off. If
+you have Sunshine, uninstall it first: the two use the same ports.
 
 ## What it adds to Apollo
 
@@ -62,14 +77,16 @@ Apollo's own README is kept in [docs/apollo-readme.md](docs/apollo-readme.md).
 
 ## Not there yet
 
-- A signed installer to download.
-- VR set up by the installer. For now it is built by hand.
+- A signed installer.
+- VR set up by the installer. For now it is built by hand, so the download plays games on a screen
+  only.
 - A normal gamepad during a VR game.
 - SteamVR games on AMD cards. NVIDIA's CloudXR only runs on NVIDIA.
 
 ## Licence and credits
 
-GPL-3.0, like Apollo and Sunshine: see [LICENSE](LICENSE). The pieces used for VR in
+GPL-3.0, like Apollo and Sunshine: see [LICENSE](LICENSE). [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES) has the
+notices of the drivers and parts that come with the installer. The pieces used for VR in
 `scripts/fork/vr-proof` run as separate programs.
 
 Thank you to the people behind [Apollo](https://github.com/ClassicOldSong/Apollo),
