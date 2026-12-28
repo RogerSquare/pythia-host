@@ -168,6 +168,30 @@ function Save-Shot($w, [string]$name) {
         $bmp.Dispose()
     } catch { Note "picture $name failed: $_" }
 }
+# Windows' light or dark app theme, changed the way its Settings app changes it: the value, then
+# word of it to every window.
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class LabTheme {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SendMessageTimeout(IntPtr w, uint m, IntPtr a, string b, uint flags, uint ms, out IntPtr r);
+    public static void Tell() { IntPtr r; SendMessageTimeout((IntPtr)0xffff, 0x1A, IntPtr.Zero, "ImmersiveColorSet", 2, 3000, out r); }
+}
+"@
+function Set-Theme([bool]$light) {
+    Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name AppsUseLightTheme -Value ([int]$light) -Type DWord
+    [LabTheme]::Tell()
+    Start-Sleep -Seconds 2
+}
+# The colour of the window's empty lower half, for whether it followed.
+function Get-Ground($w) {
+    $r = $w.Current.BoundingRectangle
+    $bmp = New-Object Drawing.Bitmap 1, 1
+    $g = [Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen([int]($r.X + 12), [int]($r.Y + $r.Height * 0.8), 0, 0, $bmp.Size)
+    $c = $bmp.GetPixel(0, 0); $g.Dispose(); $bmp.Dispose()
+    return '#{0:X2}{1:X2}{2:X2}' -f $c.R, $c.G, $c.B
+}
 function Get-Tray { return @(Get-Process $TrayExe -ErrorAction SilentlyContinue) }
 function Get-Devices {
     $h = Api 'GET' 'api/host' $null
@@ -345,6 +369,12 @@ if ($w) {
     [void](Wait-For $w 'Step 1' 15)
     Start-Sleep -Seconds 3
     $report.checkWhenAskedFor = Get-Status $w
+    Note 'the window follows Windows between dark and light while it is open'
+    foreach ($theme in 'dark', 'light', 'dark') {
+        Set-Theme ($theme -eq 'light')
+        Save-Shot $w "windows-$theme"
+        $report["ground after $theme"] = Get-Ground $w
+    }
     try { $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() } catch { }
 }
 

@@ -11,7 +11,7 @@
     <!-- The program people see. The namespace keeps the name the tray began under. -->
     <AssemblyName>PythiaHostTray</AssemblyName>
     <RootNamespace>ApolloTray</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Product>Pythia Host</Product>
     <AssemblyTitle>Pythia Host</AssemblyTitle>
     <ApplicationManifest>app.manifest</ApplicationManifest>

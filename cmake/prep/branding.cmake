@@ -20,7 +20,7 @@ set(BRAND_FIREWALL_RULE "Pythia Host")
 set(BRAND_TRAY_EXE "PythiaHostTray")          # tray/PythiaHostTray.exe; the tray's own names are in tray/ApolloTray/Brand.cs
 set(BRAND_RUN_VALUE "Pythia Host")           # the tray's autostart entry, as Brand.cs has it
 set(BRAND_VENDOR "Pythia")
-set(BRAND_VERSION "0.1.0")                   # Pythia Host's own version: the programs, the installer, Windows' list of apps
+set(BRAND_VERSION "0.1.1")                   # Pythia Host's own version: the programs, the installer, Windows' list of apps
 set(BRAND_WEBSITE "https://github.com/RogerSquare/pythia-host")
 set(BRAND_ISSUE_URL "https://github.com/RogerSquare/pythia-host/issues")
 

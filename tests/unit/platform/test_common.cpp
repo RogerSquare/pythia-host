@@ -7,6 +7,12 @@
 #include <boost/asio/ip/host_name.hpp>
 #include <src/platform/common.h>
 
+TEST(LocalAddressTest, IsOneThatCanBeReached) {
+  // Windows lists an adapter that is not connected with 0.0.0.0 as its gateway and its address.
+  // The setup window and the console tell people to type this address into the app.
+  EXPECT_NE(platf::get_local_ip_for_gateway(), "0.0.0.0");
+}
+
 struct SetEnvTest: ::testing::TestWithParam<std::tuple<std::string, std::string, int>> {
 protected:
   void TearDown() override {

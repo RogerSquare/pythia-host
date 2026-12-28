@@ -333,7 +333,7 @@ right-click a native menu. Talks to Apollo only through the local token API abov
   streaming or not. `--pause-media` runs the pause once and exits (testing).
 - **Show Steam games in Apollo** (menu toggle, default off): see "Steam catalog" below.
 - Menu: the same toggles, Disconnect, Setup, Open Apollo settings, Start with Windows, Quit.
-- **Setup window** (`SetupWindow`, `Setup.cs`): five steps in the product's black and gold. What this
+- **Setup window** (`SetupWindow`, `Setup.cs`): five steps in the web console's colours (`ConsoleColours`, the same tokens as `fluent.css`), light or dark as Windows is. What this
   PC can do (`/api/host`; no hardware encoder stops here with the reason), what happens to the desk
   monitor while playing (the global host policy; the speakers question only where Handoff is
   installed, since nothing else acts on it), Steam and the optional library key (tried before it is
