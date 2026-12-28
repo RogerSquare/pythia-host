@@ -156,6 +156,35 @@ namespace vr_session {
     }
   }  // namespace
 
+  bool is_route(std::string_view word) {
+    return word == route_cloudxr || word == route_open;
+  }
+
+  std::optional<wanted_t> wanted_from(const std::map<std::string, std::string> &values) {
+    wanted_t wanted;
+    if (const auto route = values.find("route"); route != values.end() && !route->second.empty()) {
+      if (!is_route(route->second)) {
+        return std::nullopt;
+      }
+      wanted.route = route->second;
+    }
+    const auto number = [&](const char *name, int least, int most) {
+      const auto found = values.find(name);
+      int value = 0;
+      if (found != values.end()) {
+        const auto &text = found->second;
+        if (std::from_chars(text.data(), text.data() + text.size(), value).ec != std::errc {}) {
+          value = 0;
+        }
+      }
+      return value >= least && value <= most ? value : 0;
+    };
+    wanted.width = number("width", 640, 4320);
+    wanted.height = number("height", 640, 4320);
+    wanted.fps = number("fps", 60, 144);
+    return wanted;
+  }
+
   double within_limits(std::string_view name, double value) {
     if (!std::isfinite(value)) {
       return 0;
@@ -380,13 +409,21 @@ namespace vr_session {
     return answer;
   }
 
-  std::string store_t::cannot_start(std::int64_t now) const {
+  std::string store_t::cannot_start(std::int64_t now, std::string_view route) const {
     if (!companion_alive(now)) {
       return "Pythia Host's tray app is not running on the PC. Sign in to the PC and start it.";
     }
     const auto found = pc.find("steamvr");
     if (found == pc.end() || !found->is_boolean() || !found->get<bool>()) {
       return "SteamVR is not installed on the PC.";
+    }
+    if (route == route_open) {
+      // Said by a companion app that knows this route, and empty when the parts are all there.
+      const auto parts = pc.find("missing_open");
+      if (parts == pc.end() || !parts->is_array() || !parts->empty()) {
+        return "The parts for VR on any graphics card are not on the PC. See VR in Pythia Host's settings.";
+      }
+      return {};
     }
     const auto missing = pc.find("missing");
     if (missing != pc.end() && missing->is_array() && !missing->empty()) {
@@ -396,10 +433,17 @@ namespace vr_session {
     return {};
   }
 
-  void store_t::ask_start(int app_id, const std::string &device, std::int64_t now, const std::string &address) {
+  void store_t::ask_start(int app_id, const std::string &device, std::int64_t now, const std::string &address, const wanted_t &wanted) {
     // What was asked before and not yet collected is overtaken by this.
     requests.clear();
-    requests.push_back({{"action", "start"}, {"appid", app_id}, {"device", device}, {"address", address}});
+    nlohmann::json request = {{"action", "start"}, {"appid", app_id}, {"device", device}, {"address", address}};
+    if (wanted.route != route_cloudxr) {
+      request["route"] = wanted.route;
+      request["width"] = wanted.width;
+      request["height"] = wanted.height;
+      request["fps"] = wanted.fps;
+    }
+    requests.push_back(std::move(request));
     // A new session: whichever headset plays it says what it has.
     controllers_seen = 0;
     asked_app = app_id;
@@ -419,6 +463,12 @@ namespace vr_session {
     const bool alive = companion_alive(now);
     tree["companion"] = alive;
     tree["ready"] = cannot_start(now).empty();
+    auto &routes = tree["routes"] = nlohmann::json::array();
+    for (const auto route : {route_cloudxr, route_open}) {
+      if (cannot_start(now, route).empty()) {
+        routes.push_back(route);
+      }
+    }
     tree["stage"] = "idle";
     tree["appid"] = 0;
     tree["ip"] = "";
@@ -1031,11 +1081,11 @@ namespace vr_session {
     return store.device_status(now_seconds());
   }
 
-  std::string device_start(int app_id, const std::string &device, const std::string &address) {
+  std::string device_start(int app_id, const std::string &device, const std::string &address, const wanted_t &wanted) {
     std::lock_guard lg {store_mutex};
-    auto why = store.cannot_start(now_seconds());
+    auto why = store.cannot_start(now_seconds(), wanted.route);
     if (why.empty()) {
-      store.ask_start(app_id, device, now_seconds(), address);
+      store.ask_start(app_id, device, now_seconds(), address, wanted);
     }
     return why;
   }

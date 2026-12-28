@@ -47,6 +47,9 @@ namespace vr_session {
   constexpr std::int64_t companion_gone_seconds = 20;
   /// How long a start that was asked for counts as under way before the companion app says so itself.
   constexpr std::int64_t asked_seconds = 6;
+  /// The two ways a VR picture can reach a headset. A headset that says nothing speaks the first.
+  constexpr std::string_view route_cloudxr = "cloudxr";  ///< NVIDIA CloudXR: needs an RTX card.
+  constexpr std::string_view route_open = "open";  ///< ALVR's driver and protocol: any graphics card with a video encoder.
   /// The name the hold for every game without its own is kept under.
   constexpr std::string_view default_hold = "default";
 
@@ -75,6 +78,24 @@ namespace vr_session {
 
     bool operator==(const hands_t &) const = default;
   };
+
+  /**
+   * @brief How a headset wants its VR session: the way the picture travels, and what it shows.
+   *
+   * The numbers are for the open route, whose driver has to be told them before SteamVR starts.
+   * 0: not said, and the companion app takes what most headsets can do.
+   */
+  struct wanted_t {
+    std::string route {route_cloudxr};
+    int width = 0;  ///< Pixels for one eye.
+    int height = 0;
+    int fps = 0;
+  };
+
+  bool is_route(std::string_view word);
+  /// What a headset asked for, from the names `route`, `width`, `height` and `fps`. Nothing when
+  /// the route is none of ours; a number out of reason counts as not said.
+  std::optional<wanted_t> wanted_from(const std::map<std::string, std::string> &values);
 
   /// Keeps a turn or a shift within what makes sense; `name` is "pitch", "yaw", "roll", "x", "y" or "z".
   double within_limits(std::string_view name, double value);
@@ -184,11 +205,12 @@ namespace vr_session {
     nlohmann::json sync(const nlohmann::json &body, std::int64_t now);
 
     /// Why a session cannot be started now, in words for a person; empty when it can.
-    std::string cannot_start(std::int64_t now) const;
-    void ask_start(int app_id, const std::string &device, std::int64_t now, const std::string &address = {});
+    std::string cannot_start(std::int64_t now, std::string_view route = route_cloudxr) const;
+    void ask_start(int app_id, const std::string &device, std::int64_t now, const std::string &address = {}, const wanted_t &wanted = {});
     void ask_stop();
 
-    /// What a headset is told: `{"companion":true,"ready":true,"stage":"waiting","ip":..,...}`
+    /// What a headset is told: `{"companion":true,"ready":true,"stage":"waiting","ip":..,...}`.
+    /// `ready` is about the CloudXR route, as it always was; `routes` lists every route that is ready.
     nlohmann::json device_status(std::int64_t now) const;
 
     /**
@@ -237,8 +259,9 @@ namespace vr_session {
   nlohmann::json sync(const nlohmann::json &body);
   nlohmann::json device_status();
   /// Asks for a game in VR. Returns why not, or empty when the request waits for the companion app.
-  /// `address` is where the device asked from: the companion app measures the delay to it.
-  std::string device_start(int app_id, const std::string &device, const std::string &address = {});
+  /// `address` is where the device asked from: the companion app measures the delay to it, and on
+  /// the open route it is the only address the driver will send a picture to.
+  std::string device_start(int app_id, const std::string &device, const std::string &address = {}, const wanted_t &wanted = {});
   void device_stop();
   /// Changes what `values` names (when `may_change`) and returns the hand values as text.
   std::string device_hands(const std::map<std::string, std::string> &values, bool may_change);

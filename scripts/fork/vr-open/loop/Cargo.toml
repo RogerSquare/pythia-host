@@ -13,6 +13,10 @@ path = "src/pc.rs"
 name = "headset"
 path = "src/headset.rs"
 
+[[bin]]
+name = "settings"
+path = "src/settings.rs"
+
 [dependencies]
 alvr_client_core = { path = "../src/alvr-loop/alvr/client_core" }
 alvr_common = { path = "../src/alvr-loop/alvr/common" }

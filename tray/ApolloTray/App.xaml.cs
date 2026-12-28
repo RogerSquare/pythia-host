@@ -103,6 +103,16 @@ public partial class App : Application
             RunThenExit(() => { Environment.ExitCode = SteamVrSelfTest.Run(vrTest); return Task.CompletedTask; }, vrTest + ".error.txt");
             return;
         }
+        // --vr-try <file> --kit <folder> --game <Steam's number> --headset <address> [--seconds <n>] [--fps <n>]
+        // runs one VR session of the open route with no host in it, writes down where it was each
+        // second, and ends it. It opens SteamVR and the game: ask whoever is at the PC first.
+        if (ArgAfter(e.Args, "--vr-try") is string vrTry)
+        {
+            RunThenExit(() => VrTry.RunAsync(vrTry, ArgAfter(e.Args, "--kit") ?? "", int.TryParse(ArgAfter(e.Args, "--game"), out var game) ? game : 0,
+                ArgAfter(e.Args, "--headset") ?? "", int.TryParse(ArgAfter(e.Args, "--seconds"), out var seconds) ? seconds : 45,
+                int.TryParse(ArgAfter(e.Args, "--fps"), out var fps) ? fps : 0), vrTry + ".error.txt");
+            return;
+        }
         // --install-selftest <file> checks the reckoning behind installs without Steam's window,
         // and says what this PC's library folders are. It reads, writes that one file, and exits.
         if (ArgAfter(e.Args, "--install-selftest") is string installTest)
@@ -575,6 +585,12 @@ public partial class App : Application
             var kit = new VrKit(_vrKitFolder);
             var looked = DateTime.UtcNow - _vrKitLooked > TimeSpan.FromSeconds(15);
             var missing = looked || _vrMissing == null ? await Task.Run(kit.Missing) : _vrMissing;
+            if (looked || _vrMissingOpen == null)
+            {
+                var before = _vrMissingOpen?.Count;
+                _vrMissingOpen = await Task.Run(kit.MissingOpen);
+                if (_vrMissingOpen.Count == 0 && before != 0) Log.Info($"VR: the parts for any graphics card are in {kit.OpenDriver}");
+            }
             if (looked) _vrKitLooked = DateTime.UtcNow;
             _vrMissing = missing;
             var whole = missing.Count == 0;
@@ -592,7 +608,7 @@ public partial class App : Application
 
             var steamVr = SteamLibrary.SteamPath() is string steam && SteamVr.Installed(steam);
             if (looked || _steamVrOpenXr == null) _steamVrOpenXr = await Task.Run(SteamVrOpenXr);
-            var orders = await _api.SyncVrAsync(_vr.Status, missing, steamVr, VrAddress.All(), _vr.Stats, _steamVrOpenXr);
+            var orders = await _api.SyncVrAsync(_vr.Status, missing, steamVr, VrAddress.All(), _vr.Stats, _steamVrOpenXr, _vrMissingOpen);
             if (orders == null) return;
             _vr.OpenXrSwitch = orders.OpenXrSwitch;
             _vr.OpenXrReady = orders.OpenXrReady;
@@ -600,6 +616,7 @@ public partial class App : Application
             {
                 _vrKitFolder = orders.Kit;
                 _vrMissing = null;
+                _vrMissingOpen = null;
                 _vrKitLooked = DateTime.MinValue;
             }
             // Only the last thing asked counts: a start followed by a stop is a stop.
@@ -608,8 +625,9 @@ public partial class App : Application
             if (order.Start)
             {
                 Log.Info($"VR: {(order.Device.Length > 0 ? order.Device : "a device")} asked for {(order.AppId == SteamVr.SteamVrAppId ? "SteamVR by itself" : $"game {order.AppId} in VR")}"
-                    + (order.Address.Length > 0 ? $" from {order.Address}" : ""));
-                _ = _vr.StartAsync(order.AppId, new VrKit(orders.Kit), orders.Address, order.Address);
+                    + (order.Address.Length > 0 ? $" from {order.Address}" : "")
+                    + (order.Wanted is { Open: true } wanted ? $", without CloudXR ({wanted.View.Width}x{wanted.View.Height} at {wanted.View.Fps})" : ""));
+                _ = _vr.StartAsync(order.AppId, new VrKit(orders.Kit), orders.Address, order.Address, order.Wanted);
             }
             else
             {
@@ -628,6 +646,7 @@ public partial class App : Application
     }
 
     IReadOnlyList<string>? _vrMissing;
+    IReadOnlyList<string>? _vrMissingOpen;
     string? _steamVrOpenXr;
 
     /// <summary>SteamVR's own OpenXR runtime file, in the SteamVR this user's Steam runs. Empty when not found.</summary>

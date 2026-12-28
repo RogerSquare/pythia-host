@@ -269,6 +269,56 @@ TEST(VrRequests, CarryWhereTheDeviceAskedFrom) {
   EXPECT_EQ(store.sync({}, now)["requests"][0]["address"], "10.0.0.77");
 }
 
+TEST(VrRoutes, AnOldHeadsetAsksAsItAlwaysDid) {
+  const auto wanted = vr_session::wanted_from({{"route", ""}, {"width", ""}});
+  ASSERT_TRUE(wanted.has_value());
+  EXPECT_EQ(wanted->route, "cloudxr");
+  auto store = reported();
+  store.ask_start(620, "Vision Pro", now, "10.0.0.77", *wanted);
+  EXPECT_FALSE(store.sync({}, now)["requests"][0].contains("route"));
+}
+
+TEST(VrRoutes, CarryWhatTheHeadsetShows) {
+  const auto wanted = vr_session::wanted_from({{"route", "open"}, {"width", "2560"}, {"height", "2400"}, {"fps", "90"}});
+  ASSERT_TRUE(wanted.has_value());
+  auto store = reported();
+  store.ask_start(620, "Vision Pro", now, "10.0.0.77", *wanted);
+  const auto asked = store.sync({}, now)["requests"][0];
+  EXPECT_EQ(asked["route"], "open");
+  EXPECT_EQ(asked["width"], 2560);
+  EXPECT_EQ(asked["height"], 2400);
+  EXPECT_EQ(asked["fps"], 90);
+}
+
+TEST(VrRoutes, WhatMakesNoSenseIsNotPassedOn) {
+  EXPECT_FALSE(vr_session::wanted_from({{"route", "carrier pigeon"}}).has_value());
+  const auto odd = vr_session::wanted_from({{"route", "open"}, {"width", "90000"}, {"height", "-5"}, {"fps", "many"}});
+  ASSERT_TRUE(odd.has_value());
+  EXPECT_EQ(odd->width, 0);
+  EXPECT_EQ(odd->height, 0);
+  EXPECT_EQ(odd->fps, 0);
+}
+
+TEST(VrRoutes, EachIsReadyByItself) {
+  // A companion app from before the open route says nothing about it: not ready.
+  auto store = reported();
+  EXPECT_EQ(store.device_status(now)["routes"], (nlohmann::json {"cloudxr"}));
+  EXPECT_FALSE(store.cannot_start(now, "open").empty());
+
+  store.pc["missing_open"] = nlohmann::json::array();
+  EXPECT_EQ(store.device_status(now)["routes"], (nlohmann::json {"cloudxr", "open"}));
+
+  // A PC with a Radeon: only the open parts. `ready` stays about CloudXR, which older apps speak.
+  store.pc["missing"] = {"endpoint", "cloudxr", "driver"};
+  EXPECT_EQ(store.device_status(now)["routes"], (nlohmann::json {"open"}));
+  EXPECT_FALSE(store.device_status(now)["ready"].get<bool>());
+  EXPECT_TRUE(store.cannot_start(now, "open").empty());
+
+  store.pc["steamvr"] = false;
+  EXPECT_TRUE(store.device_status(now)["routes"].empty());
+  EXPECT_TRUE(store.device_status(now + 60)["routes"].is_array());
+}
+
 TEST(VrHands, AChangeDuringASessionBelongsToThatGame) {
   auto store = reported("playing", 418650);
   store.holds["default"] = hands_t {hold_t {5, 0, 0, 0, 0, 0}, std::nullopt};

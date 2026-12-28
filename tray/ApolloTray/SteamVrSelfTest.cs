@@ -170,11 +170,42 @@ public static class SteamVrSelfTest
             Directory.CreateDirectory(Path.Combine(kit.Driver, "bin", "win64"));
             File.WriteAllText(Path.Combine(kit.Driver, "bin", "win64", "driver_cloudxr.dll"), "");
             Check("kit: whole", kit.Whole);
+
+            // The open route: its driver is a part of its own, and is told everything in one file.
+            Check("open: its driver is not there by itself", kit.MissingOpen().SequenceEqual(new[] { "driver" }) && new VrKit("").MissingOpen().Count == 1);
+            Directory.CreateDirectory(Path.Combine(kit.OpenDriver, "bin", "win64"));
+            foreach (var part in new[] { "driver.vrdrivermanifest", @"bin\win64\driver_alvr_server.dll", @"bin\win64\libvpl.dll", @"bin\win64\openvr_api.dll" })
+                File.WriteAllText(Path.Combine(kit.OpenDriver, part), "");
+            Check("open: whole", kit.MissingOpen().Count == 0);
+            var open = new VrOpenDriver(kit.OpenDriver);
+            Check("open: nothing to read before a session", open.Read() == null);
+            open.Write("10.0.0.77", new VrView(2560, 2400, 90));
+            var session = Path.Combine(kit.OpenDriver, "session.json");
+            // Kept beside the results: scripts/fork/vr-open/loop/src/settings.rs reads it the way the driver does.
+            File.Copy(session, file + ".session.json", overwrite: true);
+            var told = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(session))!;
+            var known = told["client_connections"]!.AsObject();
+            Check("open: one headset is known, by the address it asked from", known.Count == 1
+                && known.First().Value!["manual_ips"]!.AsArray().Select(a => a!.GetValue<string>()).SequenceEqual(new[] { "10.0.0.77" }));
+            Check("open: and nobody else is looked for", !told["session_settings"]!["connection"]!["client_discovery"]!["enabled"]!.GetValue<bool>());
+            Check("open: no picture yet, and the view it was told", open.Read() is (false, var view) && view == new VrView(2560, 2400, 90));
+            var streaming = File.ReadAllText(session).Replace("\"Disconnected\"", "\"Streaming\"").Replace("\"refresh_rate\": 90", "\"refresh_rate\": 120");
+            File.WriteAllText(session, streaming);
+            Check("open: the headset is there, and shows something else", open.Read() is (true, { Fps: 120 }));
+            File.WriteAllText(session, streaming[..(streaming.Length / 2)]);
+            Check("open: a half-written file says nothing", open.Read() == null);
+            open.Write("10.0.0.78", VrView.Usual);
+            Check("open: a new session forgets the headset before", !File.ReadAllText(session).Contains("10.0.0.77"));
         }
         finally
         {
             try { if (Directory.Exists(steam)) Directory.Delete(steam, true); } catch (IOException) { }
         }
+
+        // What a headset shows, and where it is
+        Check("view: not said", VrView.From(0, 0, 0) == VrView.Usual && VrView.From(0, 2400, 72) == VrView.Usual with { Fps = 72 });
+        Check("view: sides the driver takes", VrView.From(2000, 1825, 120) == new VrView(2016, 1856, 120));
+        Check("address: one the open route can reach", VrOpenDriver.Reaches("10.0.0.77") && !VrOpenDriver.Reaches("fe80::1") && !VrOpenDriver.Reaches("") && !VrOpenDriver.Reaches(null) && !VrOpenDriver.Reaches("0.0.0.0"));
 
         // The address a headset is sent to
         var addresses = new[] { new VrAddress("10.0.0.250", "Wi-Fi", true), new VrAddress("172.24.80.1", "vEthernet", false) };

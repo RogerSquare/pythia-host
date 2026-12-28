@@ -3,8 +3,8 @@
 Groundwork for VR with foveated streaming on AMD, Intel and older NVIDIA cards
 (`feat-playhouse-vr-provider-001` and its stages). It builds on [ALVR](https://github.com/alvr-org/ALVR)
 (MIT), at commit `d20d507`: its SteamVR driver, its encoders for the three makes of card, and its headset
-library. Nothing here is part of Pythia Host yet and nothing is installed. Only `steamvr-trial.ps1` touches SteamVR,
-and it puts back what it changed.
+library. Nothing here is installed by Pythia Host's installer yet. Only `steamvr-trial.ps1` and `session-trial.ps1` touch
+SteamVR, and they put back what they changed.
 
 **Keep it apart from the CloudXR route** (`../vr-proof`). NVIDIA's CloudXR licence (clause 2.8) does not allow
 its software to be used for developing a competing product. So nothing in this folder is taken from, measured
@@ -22,6 +22,8 @@ Python with NumPy and Pillow, CMake, FFmpeg from winget and Visual Studio's C++ 
 | `bench/build.bat` | Builds `encode_bench`, the encoder alone | 10 s |
 | `test.sh` | Runs both halves together on each card and in each video format, and measures what arrives | 1 min |
 | `steamvr-trial.ps1` | SteamVR itself with ALVR's driver and the stand-in headset, then SteamVR's three files put back and checked. Ask the PC's owner first: SteamVR opens on the screen, and other headset drivers are off meanwhile | 1 min |
+| `build-host.sh` | Builds the driver Pythia Host runs (ALVR's with the changes of `patch_host.py`) and lays it out as a VR kit in `D:\Pythia-VR-open\kit` | 5 min the first time |
+| `session-trial.ps1` | A whole session of the tray app's own with that kit, a game and the stand-in headset. Ask the PC's owner first, as above | 1 min |
 
 `steamvr-trial.ps1` needs the driver of the copy that stays inside the PC: `cargo xtask build-streamer --release` in
 `src/alvr-loop`, after `. env.sh`. Then `bench/check.py shown <run> <a run of test.sh>` makes pictures of what arrived.
@@ -81,3 +83,23 @@ controllers to close it with, so no game was played.
 - After such a failure, or when ALVR asks for a restart, SteamVR does not close by itself and has to be ended.
 - ALVR's own Vision Pro client gets the gaze through a screen-broadcast extension. That goes round Apple's privacy
   rule and is not to be used: Apple gives the gaze through its foveated streaming provider extension.
+
+## In Pythia Host
+
+A headset asks for a game with `/vr/start?appid=..&route=open&width=..&height=..&fps=..` and listens on port 9944.
+Without `route` it gets CloudXR, as before. `/vr` lists the routes the PC is ready for. The tray app
+(`VrSession.cs`, `VrOpenDriver.cs`) then runs the session with the driver in the VR folder's `open` folder:
+
+- It writes the driver's `session.json` afresh: the one address a picture may go to (where the paired device asked
+  from), the headset's numbers, and the first graphics card, which is the one SteamVR draws on.
+  `loop/target/release/settings.exe <file>` checks such a file with ALVR's own reader.
+- It starts SteamVR, waits for the headset, starts the game, and puts SteamVR's files back at the end.
+- When the headset turns out to show something else than it said, SteamVR is started again with the right numbers.
+- The driver opens no web server and looks for no headsets. It connects to the headset, not the other way round, so
+  the PC should need no firewall rule. That has not been seen on another PC yet.
+
+Tried with the stand-in headset and Space Pirate Trainer on the RTX 5090: a headset 12 s late, one that shows another
+rate than it said, and one that leaves during the game. SteamVR's files were as before each time.
+
+Known: the stream has no encryption, as in ALVR. There is no game sound or controllers yet; they come with the headset's
+half. Once a headset has left, SteamVR's process stays after its own exit, and the tray app ends it 10 s later.
