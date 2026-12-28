@@ -65,6 +65,7 @@ public sealed class VrOpenDriver
             ["variant"] = "Absolute",
             ["Absolute"] = new JsonObject { ["width"] = view.Width, ["height"] = new JsonObject { ["set"] = true, ["content"] = view.Height } },
         };
+        JsonObject Offset(double x, double y, double z) => new() { ["content"] = new JsonArray(x, y, z) };
         var settings = new JsonObject
         {
             ["client_connections"] = new JsonObject
@@ -107,11 +108,36 @@ public sealed class VrOpenDriver
                     ["bitrate"] = new JsonObject { ["mode"] = new JsonObject { ["variant"] = "ConstantMbps", ["ConstantMbps"] = 100 } },
                     ["foveated_encoding"] = new JsonObject { ["enabled"] = true },
                 },
-                // Until a headset plays it.
+                // What the PC plays, as it plays it: the speakers are left as they are. (ALVR would mute them
+                // for the session and unmute them after it, also when they had been mute before.)
                 ["audio"] = new JsonObject
                 {
-                    ["game_audio"] = new JsonObject { ["enabled"] = false },
+                    ["game_audio"] = new JsonObject { ["enabled"] = true, ["content"] = new JsonObject { ["mute_when_streaming"] = false } },
                     ["microphone"] = new JsonObject { ["enabled"] = false },
+                },
+                ["headset"] = new JsonObject
+                {
+                    ["controllers"] = new JsonObject
+                    {
+                        ["enabled"] = true,
+                        ["content"] = new JsonObject
+                        {
+                            ["tracked"] = true,
+                            // Whatever the wearer holds, or nothing: the kind nearly every game knows. (ALVR has a
+                            // PlayStation VR2 Sense too, but names its buttons in a way SteamVR's own profile does not.)
+                            ["emulation_mode"] = new JsonObject { ["variant"] = "Quest2Touch" },
+                            // The fingers belong to the controller. (2.0 would be hands beside it, which few games know.)
+                            ["hand_skeleton"] = new JsonObject { ["enabled"] = true, ["content"] = new JsonObject { ["steamvr_input_2_0"] = false } },
+                            // Pythia sends where the fist is, turned as SteamVR's own Touch controllers are; their
+                            // origin is this far from the middle of their grip (SteamVR's oculus_touch profile).
+                            ["left_controller_position_offset"] = Offset(0, -0.003, -0.097),
+                            ["left_controller_rotation_offset"] = Offset(0, 0, 0),
+                            ["left_hand_tracking_position_offset"] = Offset(0, -0.003, -0.097),
+                            ["left_hand_tracking_rotation_offset"] = Offset(0, 0, 0),
+                            // What a pinch presses is worked out in the headset.
+                            ["hand_tracking_interaction"] = new JsonObject { ["enabled"] = false },
+                        },
+                    },
                 },
                 ["extra"] = new JsonObject
                 {

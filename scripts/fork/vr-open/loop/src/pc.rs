@@ -4,12 +4,21 @@
 //   pc <adapter> <h264|hevc|av1> <fixed|gaze> <mbit> <out.json>
 //
 // Runs until the headset leaves. <out.json> says how far the picture had slid in each frame.
+//
+// PYTHIA_HEADSET=<address>: a headset somewhere else than on this PC (Pythia in a simulator, or a real one).
+// PYTHIA_ROOM=1: not the sliding picture but a room, drawn for where the head is, with the hands in it. What
+// the hands press is printed.
 
 #[allow(dead_code)]
 #[path = "../../src/alvr-loop/alvr/server_openvr/src/foveated_encoding.rs"]
 mod foveated_encoding;
 
-use alvr_common::{HEAD_ID, Pose, ViewParams, parking_lot::Mutex};
+use alvr_common::{
+    HAND_LEFT_ID, HAND_RIGHT_ID, HEAD_ID, Pose, ViewParams,
+    glam::{Quat, Vec3},
+    parking_lot::Mutex,
+};
+use alvr_packets::ButtonValue;
 use alvr_server_core::{ServerCoreContext, ServerCoreEvent};
 use alvr_session::CodecType;
 use foveated_encoding::EyeTrackedFoveation;
@@ -54,6 +63,17 @@ struct PcStart {
     picture_size: [i32; 2],
 }
 #[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct RoomEye {
+    eye: [f32; 4],
+    turn: [f32; 4],
+    /// Slopes: left, right, up, down.
+    fov: [f32; 4],
+    mark: [f32; 4],
+    hand: [[f32; 4]; 2],
+    along: [[f32; 4]; 2],
+}
+#[repr(C)]
 pub struct FfiFoveationCenters {
     valid: bool,
     centers: [[f32; 2]; 2],
@@ -67,6 +87,7 @@ pub struct FfiDynamicEncoderParams {
 unsafe extern "C" {
     fn pc_start(p: *const PcStart, device: *mut c_char, len: i32) -> bool;
     fn pc_frame(timestamp_ns: u64, slide: i32);
+    fn pc_room(timestamp_ns: u64, eyes: *const RoomEye) -> bool;
     fn pc_stop();
     fn RequestIDR();
 }
@@ -75,6 +96,9 @@ static CORE: OnceLock<ServerCoreContext> = OnceLock::new();
 static GAZE: Mutex<Option<EyeTrackedFoveation>> = Mutex::new(None);
 static HEAD_POSES: Mutex<VecDeque<(Duration, Pose)>> = Mutex::new(VecDeque::new());
 static CENTERS: Mutex<VecDeque<(Duration, [[f32; 2]; 2])>> = Mutex::new(VecDeque::new());
+/// Left and right: the grip as sent, and how far the trigger is pulled.
+static HANDS: Mutex<[Option<Pose>; 2]> = Mutex::new([None; 2]);
+static TRIGGERS: Mutex<[f32; 2]> = Mutex::new([0.0; 2]);
 static VIEWS: Mutex<[ViewParams; 2]> = Mutex::new([ViewParams::DUMMY; 2]);
 static ENCODER: Mutex<String> = Mutex::new(String::new());
 static ENCODE_MS: LazyLock<Mutex<Vec<(u64, Instant, f64)>>> = LazyLock::new(Default::default);
@@ -172,7 +196,8 @@ fn write_session(dir: &Path, codec: &str, gaze: bool, mbit: u64) {
     let layout = alvr_filesystem::Layout::new(dir);
     let mut session = serde_json::to_value(alvr_session::SessionConfig::default()).unwrap();
     session["client_connections"]["headset.local."] = serde_json::json!({
-        "display_name": "Stand-in headset", "current_ip": null, "manual_ips": ["127.0.0.1"], "trusted": true,
+        "display_name": "Stand-in headset", "current_ip": null, "trusted": true,
+        "manual_ips": [env::var("PYTHIA_HEADSET").unwrap_or("127.0.0.1".into())],
         "connection_state": "Disconnected"
     });
     // Already "restarted for these settings": there is no SteamVR here to restart. ALVR compares a hash, so the
@@ -208,6 +233,30 @@ fn write_session(dir: &Path, codec: &str, gaze: bool, mbit: u64) {
     fs::write(layout.session(), serde_json::to_string_pretty(&session).unwrap()).unwrap();
 }
 
+/// The room as each eye sees it from this head.
+fn draw_room(ns: u64, head: Pose) {
+    let (views, hands, triggers) = (*VIEWS.lock(), *HANDS.lock(), *TRIGGERS.lock());
+    let eyes = [0, 1].map(|i| {
+        let pose = head * views[i].pose;
+        let fov = views[i].fov;
+        let mut eye = RoomEye {
+            eye: pose.position.extend(0.0).to_array(),
+            turn: pose.orientation.to_array(),
+            fov: [fov.left.tan(), fov.right.tan(), fov.up.tan(), fov.down.tan()],
+            mark: [if i == 0 { -0.3 } else { 0.3 }, 0.45, i as f32, 0.0],
+            ..Default::default()
+        };
+        for (h, hand) in hands.iter().enumerate() {
+            if let Some(hand) = hand {
+                eye.hand[h] = hand.position.extend(1.0).to_array();
+                eye.along[h] = (hand.orientation * Vec3::NEG_Z).extend(triggers[h]).to_array();
+            }
+        }
+        eye
+    });
+    unsafe { pc_room(ns, eyes.as_ptr()) };
+}
+
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let args: Vec<String> = env::args().collect();
@@ -232,6 +281,8 @@ fn main() {
     let mut frames = None;
     let give_up = Instant::now() + Duration::from_secs(15);
     let mut summary = serde_json::Value::Null;
+    let room_wanted = env::var("PYTHIA_ROOM").is_ok();
+    let began = Instant::now();
 
     restart_wanted(&dir);
     loop {
@@ -307,7 +358,12 @@ fn main() {
                         ENCODE_MS.lock().push((ns, Instant::now(), 0.0));
                         ReportPresent(ns, 0);
                         ReportComposed(ns, 0);
-                        unsafe { pc_frame(ns, slide) };
+                        if room_wanted {
+                            let head = HEAD_POSES.lock().iter().rev().find_map(|(t, pose)| (*t == ts).then_some(*pose));
+                            draw_room(ns, head.unwrap_or(Pose { orientation: Quat::IDENTITY, position: Vec3::ZERO }));
+                        } else {
+                            unsafe { pc_frame(ns, slide) };
+                        }
                     }
                     unsafe { pc_stop() };
                 }));
@@ -315,6 +371,11 @@ fn main() {
             ServerCoreEvent::ClientDisconnected if frames.is_some() => break,
             ServerCoreEvent::LocalViewParams(views) => {
                 *VIEWS.lock() = views;
+                if room_wanted {
+                    for v in &views {
+                        println!("eye {:?} fov {:?}", v.pose, v.fov);
+                    }
+                }
                 if let Some(gaze) = &mut *GAZE.lock() {
                     gaze.view_params = Some(views);
                 }
@@ -323,13 +384,32 @@ fn main() {
                 if let Some(gaze) = &mut *GAZE.lock() {
                     gaze.update(poll_timestamp, core.get_combined_eye_gaze(poll_timestamp), Instant::now());
                 }
-                if let Some(motion) = core.get_device_motion(*HEAD_ID, poll_timestamp) {
+                // As the driver does: from where things are to where they will be when the picture is seen.
+                let target = poll_timestamp + core.get_motion_to_photon_latency();
+                *HANDS.lock() = [*HAND_LEFT_ID, *HAND_RIGHT_ID]
+                    .map(|id| core.get_device_motion(id, poll_timestamp).map(|m| m.predict(poll_timestamp, target).pose));
+                if let Some(motion) = core.get_device_motion(*HEAD_ID, poll_timestamp).map(|m| m.predict(poll_timestamp, target)) {
                     let mut poses = HEAD_POSES.lock();
                     poses.push_back((poll_timestamp, motion.pose));
                     while poses.len() > HISTORY {
                         poses.pop_front();
                     }
                     *NEWEST.lock() = Some(poll_timestamp);
+                }
+            }
+            ServerCoreEvent::Buttons(entries) => {
+                for entry in entries {
+                    let name = alvr_common::BUTTON_INFO.get(&entry.path_id).map(|b| b.path).unwrap_or("unknown");
+                    if let ButtonValue::Scalar(v) = entry.value {
+                        for (h, side) in ["/left/", "/right/"].iter().enumerate() {
+                            if name.contains(side) && name.ends_with("trigger/value") {
+                                TRIGGERS.lock()[h] = v;
+                            }
+                        }
+                    }
+                    if room_wanted {
+                        println!("{:7.2} {name} {:?}", began.elapsed().as_secs_f32(), entry.value);
+                    }
                 }
             }
             ServerCoreEvent::RequestIDR => unsafe { RequestIDR() },

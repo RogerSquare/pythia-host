@@ -2,7 +2,7 @@
 // ALVR does when it starts, and says what came of it. A name ALVR does not know is dropped there
 // without a word, so this is how a wrong one is found.
 use alvr_common::ConnectionState;
-use alvr_session::{BitrateMode, CodecType, FrameSize, SessionConfig};
+use alvr_session::{BitrateMode, CodecType, ControllersEmulationMode, FrameSize, SessionConfig};
 
 fn main() {
     let file = std::env::args().nth(1).expect("a file");
@@ -15,6 +15,7 @@ fn main() {
         matches!(size, FrameSize::Absolute { width, height: Some(height) }
             if *width == hmd.eye_resolution_width && *height == hmd.eye_resolution_height)
     };
+    let controllers = settings.headset.controllers.as_option().expect("controllers");
     let clients: Vec<_> = session.client_connections.values().collect();
     let checks = [
         ("one headset, trusted, by address", clients.len() == 1 && clients[0].trusted && clients[0].manual_ips.len() == 1
@@ -29,7 +30,14 @@ fn main() {
         ("HEVC", matches!(settings.video.preferred_codec, CodecType::Hevc)),
         ("100 Mbit/s", matches!(settings.video.bitrate.mode, BitrateMode::ConstantMbps(100))),
         ("squeezed edges", settings.video.foveated_encoding.as_option().is_some()),
-        ("no sound yet", settings.audio.game_audio.as_option().is_none() && settings.audio.microphone.as_option().is_none()),
+        ("the PC's sound, its speakers left alone", settings.audio.game_audio.as_option().is_some_and(|a| !a.mute_when_streaming)
+            && settings.audio.microphone.as_option().is_none()),
+        ("Touch controllers, with their fingers", controllers.tracked && controllers.hand_tracking_interaction.as_option().is_none()
+            && matches!(controllers.emulation_mode, ControllersEmulationMode::Quest2Touch)
+            && controllers.hand_skeleton.as_option().is_some_and(|s| !s.steamvr_input_2_0)),
+        ("held by the middle of the grip", [controllers.left_controller_position_offset, controllers.left_hand_tracking_position_offset]
+            .iter().all(|o| *o == [0.0, -0.003, -0.097])
+            && controllers.left_controller_rotation_offset == [0.0; 3] && controllers.left_hand_tracking_rotation_offset == [0.0; 3]),
     ];
     for (what, ok) in &checks {
         println!("{} {what}", if *ok { "ok  " } else { "FAIL" });
