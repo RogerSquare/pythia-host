@@ -1,0 +1,30 @@
+# ALVR's PC half and headset half on one PC, without SteamVR and without a headset.
+[package]
+name = "pythia_vr_loop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "pc"
+path = "src/pc.rs"
+
+[[bin]]
+name = "headset"
+path = "src/headset.rs"
+
+[dependencies]
+alvr_client_core = { path = "../src/alvr-loop/alvr/client_core" }
+alvr_common = { path = "../src/alvr-loop/alvr/common" }
+alvr_filesystem = { path = "../src/alvr-loop/alvr/filesystem" }
+alvr_packets = { path = "../src/alvr-loop/alvr/packets" }
+alvr_server_core = { path = "../src/alvr-loop/alvr/server_core" }
+alvr_session = { path = "../src/alvr-loop/alvr/session" }
+alvr_system_info = { path = "../src/alvr-loop/alvr/system_info" }
+env_logger = "0.11"
+serde_json = "1"
+
+[build-dependencies]
+cc = { version = "1", features = ["parallel"] }
+
+[workspace]
