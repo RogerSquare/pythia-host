@@ -181,7 +181,7 @@
         this.vdisplayStatus = config.vdisplayStatus;
         this.version = new ApolloVersion(null, config.version);
         // Pythia Host's own releases. Until there are any, GitHub answers "Not Found" and no update is offered.
-        const releases = "https://api.github.com/repos/RogerSquare/Apollo/releases";
+        const releases = "https://api.github.com/repos/RogerSquare/pythia-host/releases";
         const latest = await fetch(releases + "/latest").then((r) => r.ok ? r.json() : null);
         this.githubVersion = latest && latest.tag_name ? new ApolloVersion(latest, null) : null;
         if (this.githubVersion) {

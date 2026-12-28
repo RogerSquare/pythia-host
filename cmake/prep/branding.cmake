@@ -21,8 +21,8 @@ set(BRAND_TRAY_EXE "PythiaHostTray")          # tray/PythiaHostTray.exe; the tra
 set(BRAND_RUN_VALUE "Pythia Host")           # the tray's autostart entry, as Brand.cs has it
 set(BRAND_VENDOR "Pythia")
 set(BRAND_VERSION "0.1.0")                   # Pythia Host's own version: the programs, the installer, Windows' list of apps
-set(BRAND_WEBSITE "https://github.com/RogerSquare/Apollo")
-set(BRAND_ISSUE_URL "https://github.com/RogerSquare/Apollo/issues")
+set(BRAND_WEBSITE "https://github.com/RogerSquare/pythia-host")
+set(BRAND_ISSUE_URL "https://github.com/RogerSquare/pythia-host/issues")
 
 # What an install from before the rename used. Only ever read, to move such an install across
 # or to keep a program that still uses the old name working.

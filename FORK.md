@@ -56,8 +56,7 @@ The rest of this file was written while the fork was still called Apollo and use
 the host throughout.
 
 
-Personal fork of [ClassicOldSong/Apollo](https://github.com/ClassicOldSong/Apollo), based on tag `v0.4.6`.
-Progress is tracked in the Atrium project **Apollo Fork**.
+Fork of [ClassicOldSong/Apollo](https://github.com/ClassicOldSong/Apollo), based on tag `v0.4.6`.
 
 Planned additions: per-device host policy (detach / keep the physical monitor, mute Wave Link
 while streaming), a live session API, a Windows 11 style web UI, and a quick-settings tray app.

@@ -59,3 +59,10 @@ venv/
 
 # The renamed product is built here while build/ still holds the last Apollo-named build.
 build-pythia/
+/build-gh/
+/build-tests/
+
+# .NET build output, and what the test runs leave
+scripts/fork/**/obj/
+scripts/fork/**/bin/
+test_sunshine.log*

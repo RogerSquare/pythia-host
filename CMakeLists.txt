@@ -8,7 +8,7 @@ cmake_minimum_required(VERSION 3.20)
 # read is BRAND_NAME, from cmake/prep/branding.cmake.
 project(PythiaHost VERSION 0.0.0
         DESCRIPTION "Sends this PC's games to Pythia on Apple Vision Pro, and to Moonlight clients"
-        HOMEPAGE_URL "https://github.com/RogerSquare/Apollo")
+        HOMEPAGE_URL "https://github.com/RogerSquare/pythia-host")
 
 set(PROJECT_LICENSE "GPL-3.0-only")
 
