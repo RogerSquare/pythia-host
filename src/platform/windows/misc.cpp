@@ -227,10 +227,15 @@ namespace platf {
     pAdapter = pAdapterInfo;
     std::string local_ip;
 
+    // An adapter that is not connected, or has no gateway, is listed with 0.0.0.0 in that place.
+    const auto is_set = [](const IP_ADDR_STRING &entry) {
+      const std::string_view text {entry.IpAddress.String};
+      return !text.empty() && text != "0.0.0.0"sv;
+    };
+
     // Iterate through the list of adapters
     while (pAdapter) {
-      IP_ADDR_STRING* pGateway = &pAdapter->GatewayList;
-      if (pGateway && pGateway->IpAddress.String[0] != '\0') {
+      if (is_set(pAdapter->GatewayList) && is_set(pAdapter->IpAddressList)) {
         // This adapter has a default gateway, use its IP address
         local_ip = pAdapter->IpAddressList.IpAddress.String;
         break;

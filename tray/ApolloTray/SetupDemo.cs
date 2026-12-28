@@ -95,7 +95,7 @@ static class SetupScenes
 
 /// <summary>
 /// --setup-shots &lt;folder&gt;: draws every screen and state of the setup window into PNG files,
-/// without showing a window.
+/// dark and light, without showing a window.
 /// </summary>
 static class SetupShots
 {
@@ -108,7 +108,13 @@ static class SetupShots
             var window = new SetupWindow(backend, () => { }, page) { ConfirmEvery = TimeSpan.Zero };
             await window.Settled;
             if (then != null) await then(window);
-            window.SaveAsPicture(Path.Combine(folder, $"{++n:00}-{name}.png"));
+            ++n;
+            foreach (var dark in new[] { true, false })
+            {
+                // The page is already drawn, so this is also how it takes a change made in Windows.
+                window.Colour(ConsoleColours.OfThisPc() with { Dark = dark });
+                window.SaveAsPicture(Path.Combine(folder, dark ? "dark" : "light", $"{n:00}-{name}.png"));
+            }
             window.Close();
         }
 
@@ -219,6 +225,22 @@ static class SetupSelfTest
             popup = new FlyoutWindow(new ApolloApi(), true);
             Check("popup: the desk audio tile where something does", popup.TilesShown() == "Desk monitor, Desk audio, Touch mode", popup.TilesShown());
             popup.Close();
+
+            // ---- the console's colours ------------------------------------------------------
+            // What the console's page works out in the browser for the same accent.
+            var olive = System.Windows.Media.Color.FromRgb(127, 127, 0);
+            var look = new ConsoleColours(true, olive).Tokens();
+            Check("dark: the accent is the console's", look["Accent"].ToString() == "#FFC5C58C" && look["AccentFill"].ToString() == "#FFBFBF80", $"{look["Accent"]} {look["AccentFill"]}");
+            foreach (var accent in new[] { olive, System.Windows.Media.Color.FromRgb(0, 120, 212), System.Windows.Media.Color.FromRgb(255, 185, 0), System.Windows.Media.Color.FromRgb(232, 17, 35), System.Windows.Media.Color.FromRgb(76, 74, 72) })
+            {
+                foreach (var dark in new[] { true, false })
+                {
+                    var c = new ConsoleColours(dark, accent).Tokens();
+                    var worst = new[] { ("OnAccent", "AccentFill"), ("Text", "CardBg"), ("Text2", "CardBg"), ("Text2", "Bg"), ("Success", "CardBg"), ("Caution", "CardBg"), ("Danger", "CardBg"), ("Danger", "DangerBg") }
+                        .Select(p => (p, ratio: ConsoleColours.Contrast(c[p.Item1], c[p.Item2]))).MinBy(p => p.ratio);
+                    Check($"{(dark ? "dark" : "light")} with the accent {accent}: words can be read", worst.ratio >= 4.5, $"{worst.p} {worst.ratio:0.00}");
+                }
+            }
 
             // ---- what the check says --------------------------------------------------------
             var good = SetupScenes.Good();
@@ -362,6 +384,12 @@ static class SetupSelfTest
             w.TypeDigits("1234");
             await w.MainAsync();
             Check("pair page: digits typed before the headset asked are answered plainly", w.TextShown().Contains("No headset is asking to pair"), w.TextShown());
+            w.Close();
+
+            b = Pc();
+            b.Host = SetupScenes.Answer(SetupScenes.Info() with { Address = "0.0.0.0" });
+            w = await Open(b, SetupWindow.Page.Pair);
+            Check("pair page: an address that leads nowhere is not given out", !w.TextShown().Contains("0.0.0.0"), w.TextShown());
             w.Close();
 
             b = Pc(); b.Host = SetupScenes.Answer(SetupScenes.Info(waiting: 1, waitingFor: 2));

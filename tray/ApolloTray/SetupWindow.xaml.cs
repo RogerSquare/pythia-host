@@ -11,6 +11,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace ApolloTray;
 
@@ -67,6 +68,7 @@ public partial class SetupWindow : Window
     internal SetupWindow(ISetupBackend backend, Action changed, Page page = Page.Check)
     {
         InitializeComponent();
+        Colour(ConsoleColours.OfThisPc());
         _backend = backend;
         _changed = changed;
         _digits = new[] { D1, D2, D3, D4 };
@@ -83,14 +85,43 @@ public partial class SetupWindow : Window
             if (_busy || _page != Page.Pair) return;
             try { await RefreshHostAsync(); } catch (Exception ex) { Log.Error("Setup: asking the host", ex); }
         }, Dispatcher) { IsEnabled = false };
-        SourceInitialized += (_, _) => Native.BrandTitleBar(this, Color.FromRgb(0x14, 0x13, 0x10), Color.FromRgb(0xEF, 0xE9, 0xDA), Color.FromRgb(0x32, 0x2E, 0x23));
-        Closed += (_, _) => _pairPoll.Stop();
+        SourceInitialized += (_, _) => ColourTitleBar();
+        SystemEvents.UserPreferenceChanged += WindowsLookChanged;
+        Closed += (_, _) =>
+        {
+            _pairPoll.Stop();
+            SystemEvents.UserPreferenceChanged -= WindowsLookChanged;
+        };
         _loading = GoAsync(page);
     }
 
     /// <summary>Done when the page that was asked for has everything it shows.</summary>
     internal Task Settled => _loading;
     internal Page Current => _page;
+
+    // ---- the colours --------------------------------------------------------------------------
+
+    ConsoleColours _colours = null!;
+
+    internal void Colour(ConsoleColours colours)
+    {
+        _colours = colours;
+        colours.Apply(Resources);
+        ColourTitleBar();
+    }
+
+    void ColourTitleBar()
+    {
+        var tokens = _colours.Tokens();
+        Native.ColourTitleBar(this, _colours.Dark, tokens["Bg"], tokens["Text"]);
+    }
+
+    /// <summary>Light or dark, or the accent colour, changed in Windows' settings with the window open.</summary>
+    void WindowsLookChanged(object sender, UserPreferenceChangedEventArgs e) => Dispatcher.BeginInvoke(() =>
+    {
+        var now = ConsoleColours.OfThisPc();
+        if (now != _colours) Colour(now);
+    });
 
     // ---- moving between the steps -------------------------------------------------------------
 
@@ -180,7 +211,7 @@ public partial class SetupWindow : Window
                 var paired = _host?.Devices.Count > 0;
                 StatusText.Text = Join(step, _pairNote ?? (asking != null ? $"{asking} is asking to pair"
                     : paired ? "To pair another device, choose this PC on it" : "Waiting for the headset"));
-                StatusText.Foreground = (Brush)FindResource(asking != null && _pairNote == null ? "Gold" : "Dim");
+                StatusText.SetResourceReference(TextBlock.ForegroundProperty, asking != null && _pairNote == null ? "Accent" : "Text2");
                 if (Pin.Length == 4) { SetMain("Pair", !_busy); SetOther(paired ? null : "Later"); }
                 else if (paired) { SetMain("Next", !_busy); SetOther(null); }
                 else { SetMain("Pair", false); SetOther("Later"); }
@@ -191,7 +222,7 @@ public partial class SetupWindow : Window
                 SetMain("Done", true);
                 break;
         }
-        if (_page != Page.Pair) StatusText.Foreground = (Brush)FindResource("Dim");
+        if (_page != Page.Pair) StatusText.SetResourceReference(TextBlock.ForegroundProperty, "Text2");
     }
 
     static string Join(string step, string rest) => step.Length == 0 ? rest : $"{step} · {rest}";
@@ -428,7 +459,7 @@ public partial class SetupWindow : Window
         HostName.Text = _host is { Name.Length: > 0 } ? _host.Name : Environment.MachineName;
         PairHelp.Text = !answer.Reachable
             ? "The streaming service on this PC is not answering, so nothing can be paired right now."
-            : _host is { Address.Length: > 0 }
+            : _host is { Address: not ("" or "0.0.0.0") }
                 ? $"Can't see this PC on the headset? In Pythia, under Add by address, type {_host.Address}"
                 : "The headset has to be on the same network as this PC.";
         RenderPaired();
@@ -601,7 +632,7 @@ public partial class SetupWindow : Window
 
     /// <summary>
     /// One line: a mark for how it stands, what it is, a word more about it, and to the right a
-    /// short verdict or something to press. <paramref name="lead"/> is a number said in gold
+    /// short verdict or something to press. <paramref name="lead"/> is a number said in the accent colour
     /// before the title. A null state is something still being found out.
     /// </summary>
     Border Row(CheckState? state, string title, string? detail = null, string? badge = null, string? lead = null, UIElement? trailing = null)
@@ -620,7 +651,9 @@ public partial class SetupWindow : Window
         var heading = new TextBlock { TextWrapping = TextWrapping.Wrap };
         if (lead != null)
         {
-            heading.Inlines.Add(new Run(lead) { Foreground = (Brush)FindResource("Gold"), FontWeight = FontWeights.SemiBold });
+            var number = new Run(lead) { FontWeight = FontWeights.SemiBold };
+            number.SetResourceReference(TextElement.ForegroundProperty, "Accent");
+            heading.Inlines.Add(number);
             heading.Inlines.Add(new Run(" "));
         }
         heading.Inlines.Add(new Run(title));
@@ -631,17 +664,13 @@ public partial class SetupWindow : Window
 
         if (badge != null)
         {
-            var colour = StateBrush(state);
-            var pill = new Border
-            {
-                CornerRadius = new CornerRadius(10),
-                BorderThickness = new Thickness(1),
-                BorderBrush = new SolidColorBrush(colour.Color) { Opacity = 0.5 },
-                Padding = new Thickness(9, 2, 9, 3),
-                Margin = new Thickness(12, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Top,
-                Child = new TextBlock { Text = badge, FontSize = 11.5, Foreground = colour },
-            };
+            // The outline is the words' own colour at half strength, on a layer of its own so that
+            // only it is faint.
+            var outline = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Opacity = 0.5 };
+            outline.SetResourceReference(Border.BorderBrushProperty, StateColour(state));
+            var verdict = new TextBlock { Text = badge, FontSize = 11.5, Margin = new Thickness(10, 3, 10, 4) };
+            verdict.SetResourceReference(TextBlock.ForegroundProperty, StateColour(state));
+            var pill = new Grid { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, Children = { outline, verdict } };
             Grid.SetColumn(pill, 2);
             grid.Children.Add(pill);
         }
@@ -653,27 +682,29 @@ public partial class SetupWindow : Window
         return new Border { Style = (Style)FindResource("Card"), Child = grid };
     }
 
-    SolidColorBrush StateBrush(CheckState? state) => (SolidColorBrush)FindResource(state switch
+    static string StateColour(CheckState? state) => state switch
     {
-        CheckState.Ready => "Good",
-        CheckState.Note => "Warn",
-        CheckState.Problem => "Stop",
-        _ => "Dim",
-    });
+        CheckState.Ready => "Success",
+        CheckState.Note => "Caution",
+        CheckState.Problem => "Danger",
+        _ => "Text2",
+    };
 
     Grid Mark(CheckState? state)
     {
         var mark = new Grid { Width = 18, Height = 18 };
         if (state == null)
         {
-            mark.Children.Add(new System.Windows.Shapes.Ellipse { Stroke = (Brush)FindResource("LineOver"), StrokeThickness = 1.5 });
+            var ring = new System.Windows.Shapes.Ellipse { StrokeThickness = 1.5 };
+            ring.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "StrokeStrong");
+            mark.Children.Add(ring);
             return mark;
         }
-        var ink = new SolidColorBrush(Color.FromRgb(0x14, 0x13, 0x10));
-        mark.Children.Add(new System.Windows.Shapes.Ellipse { Fill = StateBrush(state) });
-        mark.Children.Add(new System.Windows.Shapes.Path
+        var disc = new System.Windows.Shapes.Ellipse();
+        disc.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, StateColour(state));
+        mark.Children.Add(disc);
+        var sign = new System.Windows.Shapes.Path
         {
-            Stroke = ink,
             StrokeThickness = 1.9,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
@@ -684,7 +715,9 @@ public partial class SetupWindow : Window
                 CheckState.Note => "M 9,4.8 L 9,10 M 9,13 L 9,13.1",
                 _ => "M 6,6 L 12,12 M 12,6 L 6,12",
             }),
-        });
+        };
+        sign.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "OnMark");
+        mark.Children.Add(sign);
         return mark;
     }
 
