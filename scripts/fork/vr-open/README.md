@@ -31,6 +31,17 @@ Python with NumPy and Pillow, CMake, FFmpeg from winget and Visual Studio's C++ 
 The programs listen on `127.0.0.1` only, so Windows asks no firewall question. Game sound is off, so the
 speakers are left alone. Close any stream first: the test uses the graphics cards.
 
+## With Pythia itself in place of the stand-in headset
+
+`loop/pc` can also send to Pythia in a Vision Pro simulator, or to a real headset, with no SteamVR on the PC:
+
+    PYTHIA_HEADSET=<its address> PYTHIA_ROOM=1 target/release/pc.exe 0 hevc fixed 50 'D:\Pythia-VR-open\loop\run\out\room.json'
+
+(run in `loop`; a debug build of the app listens when started with `-pythia.debug.openVR YES`). The picture is then a
+room, 6 by 6 metres and 3 high, drawn for where the head is: it has to stand still whatever the head does. The hands
+are in it as sticks, and what they press is printed. It ends with 10 when ALVR saw new settings: start it again.
+This copy of ALVR sends over TCP; the driver SteamVR loads uses UDP.
+
 ## What the test does
 
 `loop/pc` is ALVR's PC half with a sliding test picture in place of SteamVR. `loop/headset` uses ALVR's headset
@@ -91,7 +102,8 @@ Without `route` it gets CloudXR, as before. `/vr` lists the routes the PC is rea
 (`VrSession.cs`, `VrOpenDriver.cs`) then runs the session with the driver in the VR folder's `open` folder:
 
 - It writes the driver's `session.json` afresh: the one address a picture may go to (where the paired device asked
-  from), the headset's numbers, and the first graphics card, which is the one SteamVR draws on.
+  from), the headset's numbers, and the first graphics card, which is the one SteamVR draws on. The PC's sound goes
+  along and its speakers are left as they are. Games are told of Oculus Touch controllers, whatever the wearer holds.
   `loop/target/release/settings.exe <file>` checks such a file with ALVR's own reader.
 - It starts SteamVR, waits for the headset, starts the game, and puts SteamVR's files back at the end.
 - When the headset turns out to show something else than it said, SteamVR is started again with the right numbers.
@@ -101,5 +113,4 @@ Without `route` it gets CloudXR, as before. `/vr` lists the routes the PC is rea
 Tried with the stand-in headset and Space Pirate Trainer on the RTX 5090: a headset 12 s late, one that shows another
 rate than it said, and one that leaves during the game. SteamVR's files were as before each time.
 
-Known: the stream has no encryption, as in ALVR. There is no game sound or controllers yet; they come with the headset's
-half. Once a headset has left, SteamVR's process stays after its own exit, and the tray app ends it 10 s later.
+Known: the stream has no encryption, as in ALVR. Sound and controllers have not been tried in a game yet. Once a headset has left, SteamVR's process stays after its own exit, and the tray app ends it 10 s later.
