@@ -3,7 +3,8 @@
 Groundwork for VR with foveated streaming on AMD, Intel and older NVIDIA cards
 (`feat-playhouse-vr-provider-001` and its stages). It builds on [ALVR](https://github.com/alvr-org/ALVR)
 (MIT), at commit `d20d507`: its SteamVR driver, its encoders for the three makes of card, and its headset
-library. Nothing here is part of Pythia Host yet, nothing is installed, and SteamVR is not touched.
+library. Nothing here is part of Pythia Host yet and nothing is installed. Only `steamvr-trial.ps1` touches SteamVR,
+and it puts back what it changed.
 
 **Keep it apart from the CloudXR route** (`../vr-proof`). NVIDIA's CloudXR licence (clause 2.8) does not allow
 its software to be used for developing a competing product. So nothing in this folder is taken from, measured
@@ -20,6 +21,10 @@ Python with NumPy and Pillow, CMake, FFmpeg from winget and Visual Studio's C++ 
 | `loop/build.sh` | Builds the PC half and the stand-in headset | 1 min the first time |
 | `bench/build.bat` | Builds `encode_bench`, the encoder alone | 10 s |
 | `test.sh` | Runs both halves together on each card and in each video format, and measures what arrives | 1 min |
+| `steamvr-trial.ps1` | SteamVR itself with ALVR's driver and the stand-in headset, then SteamVR's three files put back and checked. Ask the PC's owner first: SteamVR opens on the screen, and other headset drivers are off meanwhile | 1 min |
+
+`steamvr-trial.ps1` needs the driver of the copy that stays inside the PC: `cargo xtask build-streamer --release` in
+`src/alvr-loop`, after `. env.sh`. Then `bench/check.py shown <run> <a run of test.sh>` makes pictures of what arrived.
 
 The programs listen on `127.0.0.1` only, so Windows asks no firewall question. Game sound is off, so the
 speakers are left alone. Close any stream first: the test uses the graphics cards.
@@ -50,7 +55,11 @@ another run gave the same picture within a few milliseconds and 1 dB.
 - The built-in Radeon is the smallest there is. It shows that AMD's path works, not how fast a real card is.
 - No Wi-Fi, no decoding and no display are in these times. ALVR smooths the gaze over 30 ms, which is most of the
   time after a jump.
-- Not tried: an Intel card, a Radeon card, and SteamVR itself.
+- Not tried: an Intel card, a Radeon card, a headset.
+
+**With SteamVR** (RTX 5090, HEVC, 15 s, no game, the head turning from side to side): 90 frames a second, 96 Mbit/s,
+7.7 ms from head movement to frame received. Both eyes looked right, and the sharp area went with the eyes. SteamVR
+closed by itself and its files were as before.
 
 ## Worth knowing
 
@@ -60,5 +69,10 @@ another run gave the same picture within a few milliseconds and 1 dB.
   and after a loss.
 - ALVR wants a restart when its settings are new to it (`restart_settings_hash` in its `session.json`). With
   SteamVR that is a restart of SteamVR, so the host should write the settings before SteamVR starts.
+- SteamVR draws on the PC's main graphics card, and a driver of this kind cannot choose another one. ALVR's
+  `adapter_index` must name that same card. With another one SteamVR's compositor stops with
+  `VRInitError_Compositor_OpenDriverDirectModeResolveTextures`: tried here with the Radeon beside the RTX 5090. So a
+  PC with two cards needs the host to find out which is the main one.
+- After such a failure, or when ALVR asks for a restart, SteamVR does not close by itself and has to be ended.
 - ALVR's own Vision Pro client gets the gaze through a screen-broadcast extension. That goes round Apple's privacy
   rule and is not to be used: Apple gives the gaze through its foveated streaming provider extension.

@@ -201,8 +201,35 @@ def measure(run):
           f"edges {np.mean(outside):.1f} dB" + (f", whole with a late place {np.mean(stale):.1f} dB" if stale else ""))
 
 
+def shown(run, like):
+    """Four frames of a recording made with SteamVR, as the headset would show them, for a person to look at: the
+    sharp area in red, the spot the eyes rest on in green. `like` is a run of loop/run.sh with the same settings."""
+    headset, info = json.load(open(f"{run}.json")), json.load(open(f"{like}-pc.json"))
+    frames, (ew, eh) = headset["frames"], info["eye"]
+    w, h, n = info["encoded_eye"][0] * 2, info["encoded_eye"][1], len(frames)
+    pick = [n // 5, 2 * n // 5, 3 * n // 5, 4 * n // 5]
+    rows = []
+    for f, squeezed in zip(pick, decode(run, info["codec"], w, h, pick)):
+        eyes, areas = finished(info, squeezed, frames[f]["centres"])
+        im = Image.fromarray(np.hstack(eyes).clip(0, 255).astype(np.uint8))
+        im.save(f"{run}-shown-{f}.png")
+        d = ImageDraw.Draw(im)
+        for e, (x0, x1, y0, y1) in enumerate(areas):
+            d.rectangle([(e + x0) * ew, y0 * eh, (e + x1) * ew, y1 * eh], outline=(255, 60, 60), width=8)
+        x, y = frames[f]["look"][0] * ew, frames[f]["look"][1] * eh
+        d.ellipse([x - 30, y - 30, x + 30, y + 30], outline=(60, 255, 90), width=10)
+        rows.append(np.asarray(im.resize((ew * 2 // 4, eh // 4))))
+    Image.fromarray(np.vstack([np.hstack(rows[:2]), np.hstack(rows[2:])])).save(f"{run}-shown.png")
+    ms = sorted(f["ms"] for f in frames[n // 5:])
+    span = (frames[-1]["at"] - frames[n // 5]["at"]) / 1000
+    print(f"{pathlib.Path(run).name}: {(n - n // 5 - 1) / span:.1f} frames/s, {sum(f['bytes'] for f in frames[n // 5:]) * 8e-6 / span:.0f} Mbit/s, "
+          f"head to headset {ms[len(ms) // 2]:.1f} ms (slowest 1% {ms[int(len(ms) * .99)]:.1f}), after the first fifth; frames {pick} in {run}-shown.png")
+
+
 if __name__ == "__main__":
-    if sys.argv[1] == "picture":
+    if sys.argv[1] == "shown":
+        shown(*sys.argv[2:])
+    elif sys.argv[1] == "picture":
         picture()
     else:
         with concurrent.futures.ProcessPoolExecutor(4) as pool:

@@ -5,6 +5,8 @@
 //
 // Writes <out>.bin (the video) and <out>.json (for each frame: the sharp area's place that came with it, where
 // the eyes were when it arrived, and how old the head position in it was).
+//
+// PYTHIA_HEADSET_WAIT: seconds to wait for the PC half (15). PYTHIA_HEADSET_TURN=1: the head turns from side to side.
 
 use alvr_client_core::{ClientCapabilities, ClientCoreContext, ClientCoreEvent};
 use alvr_common::{
@@ -91,7 +93,9 @@ fn main() {
     let kept = Arc::new(Mutex::new(Kept { video: fs::File::create(format!("{out}.bin")).unwrap(), frames: vec![] }));
     let streaming = Arc::new(AtomicBool::new(false));
     let mut tracking = None;
-    let mut end = origin + Duration::from_secs(15);
+    let wait = env::var("PYTHIA_HEADSET_WAIT").ok().and_then(|s| s.parse().ok()).unwrap_or(15);
+    let turns = env::var("PYTHIA_HEADSET_TURN").is_ok_and(|s| s == "1");
+    let mut end = origin + Duration::from_secs(wait);
     let mut told = String::new();
     let mut configured = false;
 
@@ -106,16 +110,19 @@ fn main() {
                     let (context, streaming) = (Arc::clone(&context), Arc::clone(&streaming));
                     tracking = Some(thread::spawn(move || {
                         context.send_view_params(views());
+                        context.send_proximity_state(true);
                         let mut next = Instant::now();
                         while streaming.load(Ordering::SeqCst) {
                             let now = origin.elapsed();
                             let [x, y] = look(now);
+                            // 25 degrees to each side, there and back in 6 s.
+                            let yaw = if turns { 0.436 * (now.as_secs_f32() * std::f32::consts::TAU / 6.0).sin() } else { 0.0 };
                             context.send_tracking(TrackingData {
                                 poll_timestamp: now,
                                 device_motions: vec![(
                                     *HEAD_ID,
                                     DeviceMotion {
-                                        pose: Pose { orientation: Quat::IDENTITY, position: Vec3::new(0.0, 1.6, 0.0) },
+                                        pose: Pose { orientation: Quat::from_rotation_y(yaw), position: Vec3::new(0.0, 1.6, 0.0) },
                                         linear_velocity: Vec3::ZERO,
                                         angular_velocity: Vec3::ZERO,
                                     },
