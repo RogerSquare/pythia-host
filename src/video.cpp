@@ -32,6 +32,7 @@ extern "C" {
 #include "video.h"
 
 #ifdef _WIN32
+  #include "platform/windows/amf_rate.h"
   #include "platform/windows/virtual_display.h"
 extern "C" {
   #include <libavutil/hwcontext_d3d11va.h>
@@ -370,6 +371,13 @@ namespace video {
       BOOST_LOG(error) << "Encoder doesn't support reference frame invalidation";
       request_idr_frame();
     }
+
+#ifdef _WIN32
+    // fork: AMD's encoder takes a new rate while it runs; the others keep the one they have
+    bool set_bitrate(int kbps) override {
+      return amf_rate::set(avcodec_ctx.get(), kbps);
+    }
+#endif
 
     avcodec_ctx_t avcodec_ctx;
     std::unique_ptr<platf::avcodec_encode_device_t> device;
@@ -1880,8 +1888,16 @@ namespace video {
   }
 
   bool live_bitrate_supported() {
-    // Only the encoder that talks to NVENC itself can change rate without starting over.
-    return chosen_encoder && dynamic_cast<const encoder_platform_formats_nvenc *>(chosen_encoder->platform_formats.get());
+    // The encoder that talks to NVENC itself, and AMD's, can change rate without starting over.
+    if (!chosen_encoder) {
+      return false;
+    }
+#ifdef _WIN32
+    if (chosen_encoder == &amdvce) {
+      return amf_rate::layout_known();
+    }
+#endif
+    return dynamic_cast<const encoder_platform_formats_nvenc *>(chosen_encoder->platform_formats.get());
   }
 
   std::unique_ptr<nvenc_encode_session_t> make_nvenc_encode_session(const config_t &client_config, std::unique_ptr<platf::nvenc_encode_device_t> encode_device) {
