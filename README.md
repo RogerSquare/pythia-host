@@ -35,7 +35,7 @@ Moonlight clients can connect to it as well.
 | | Games on a screen | SteamVR games |
 |---|---|---|
 | **Goes through** | The Moonlight protocol, as in Apollo and Sunshine | Apple's Foveated Streaming and NVIDIA CloudXR |
-| **Graphics card** | NVIDIA, AMD or Intel | NVIDIA |
+| **Graphics card** | NVIDIA. AMD and Intel should work, and have not been played on yet | NVIDIA RTX 40 or 50 series |
 | **Headset** | Vision Pro | Vision Pro with visionOS 26.4 or later |
 
 Foveated Streaming sends full detail around the spot you are looking at and less towards the edges.
@@ -65,6 +65,7 @@ Apollo's own README is kept in [docs/apollo-readme.md](docs/apollo-readme.md).
 - A signed installer to download.
 - VR set up by the installer. For now it is built by hand.
 - A normal gamepad during a VR game.
+- SteamVR games on AMD cards. NVIDIA's CloudXR only runs on NVIDIA.
 
 ## Licence and credits
 
