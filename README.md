@@ -1,6 +1,6 @@
 # Pythia Host
 
-The PC half of **Pythia**, a game streaming app for Apple Vision Pro and iPhone. Pythia opens on
+The PC half of [**Pythia**](https://github.com/RogerSquare/pythia), a game streaming app for Apple Vision Pro and iPhone. Pythia opens on
 your Steam library instead of a desktop: pick a game in the headset, the PC starts it, and it
 plays on a big screen in your room. SteamVR games fill the headset.
 
@@ -12,7 +12,7 @@ Moonlight clients can connect to it as well.
 
 > [!NOTE]
 > **This is in testing.** There is no installer to download yet, and the headset and phone app is
-> not out. The source is here to read and to build.
+> not out. The source of both is here on GitHub to read and to build.
 
 ## What it adds to Apollo
 
